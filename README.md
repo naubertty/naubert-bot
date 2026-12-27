@@ -56,6 +56,9 @@ faltas e planos gerados automaticamente também são fictícios.
 
 ## O que já funciona
 
+- **Página pública inicial** (`/`) da Escola Paroquial Padre Pio com os
+  módulos do sistema, e **login** (`/login`) em cartão simples com máscara
+  de CPF e mostrar/ocultar senha.
 - Login fictício por CPF + senha (hash com PBKDF2), sessão com token + CSRF,
   com botões de acesso rápido para os perfis demo.
 - **Visual institucional em azul** (sem degradês chamativos, sem animação de
@@ -129,5 +132,6 @@ faltas e planos gerados automaticamente também são fictícios.
 |---|---|
 | `app.py` | Servidor HTTP, roteamento, sessão/CSRF, resolução da escola |
 | `db.py` | Schema, seed das 2 escolas, consultas sempre com `escola_id`, importador CSV |
-| `paginas.py` | HTML/CSS das telas |
+| `paginas.py` | HTML/CSS das telas da área logada |
+| `portal.py` | Página pública inicial (`/`) e tela de login (`/login`) |
 | `tema.py` | Tema institucional: ícones SVG, menu recolhível e Tutorial em modal |

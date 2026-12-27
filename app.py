@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import db
 import paginas
+import portal
 
 
 def slug_do_host(host, conn):
@@ -156,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
 
             if rota == "login":
                 slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
-                return self._enviar(paginas.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
+                return self._enviar(portal.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
 
             if rota.startswith("login-demo/"):
                 # Login ficticio DIRETO (1 clique, sem formulario): perfis demo conhecidos.
@@ -173,6 +174,10 @@ class Handler(BaseHTTPRequestHandler):
                     if resultado is not None:
                         return resultado
                 return self._redirect((prefixo + "/login") if prefixo else "/login")
+
+            if not sessao and not partes and not prefixo:
+                # Raiz do site (sem escola no caminho): pagina publica da escola.
+                return self._enviar(portal.pagina_inicio())
 
             if not sessao:
                 destino = (prefixo + "/login") if prefixo else "/login"
