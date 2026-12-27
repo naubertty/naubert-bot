@@ -86,12 +86,12 @@ NAV = [
 ]
 
 LOGIN_DEMO = [
-    # nome ficticio, escola (slug), cpf, senha, rotulo do botao
-    ("Maria José da Silva", "pedro-martins-filho", "11111111111", "prof123",
+    # chave do /login-demo/<chave>, nome ficticio, escola (slug), cpf, senha, rotulo do botao
+    ("maria", "Maria José da Silva", "pedro-martins-filho", "11111111111", "prof123",
      "👩‍🏫 Maria José — Professora, Escola A"),
-    ("Carlos Eduardo Pereira", "escola-exemplo", "22222222222", "prof123",
+    ("carlos", "Carlos Eduardo Pereira", "escola-exemplo", "22222222222", "prof123",
      "👨‍🏫 Carlos Eduardo — Professor, Escola B"),
-    ("Ana Paula Ribeiro", "pedro-martins-filho", "00000000000", "admin123",
+    ("ana", "Ana Paula Ribeiro", "pedro-martins-filho", "00000000000", "admin123",
      "🧭 Ana Paula — Gestora da rede (qualquer escola)"),
 ]
 
@@ -142,11 +142,9 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
 def pagina_login(escolas_lista, slug_sel="", erro=""):
     opcoes = "".join(f'<option value="{e(x["slug"])}" {"selected" if x["slug"]==slug_sel else ""}>{e(x["nome"])}</option>' for x in escolas_lista)
     botoes_demo = ""
-    for nome, slug, cpf, senha, rotulo in LOGIN_DEMO:
-        botoes_demo += f"""<form method="post" action="/login" style="margin:0">
-          <input type="hidden" name="escola_slug" value="{e(slug)}">
-          <input type="hidden" name="cpf" value="{e(cpf)}"><input type="hidden" name="senha" value="{e(senha)}">
-          <button type="submit" class="btn-demo">{e(rotulo)}<small>CPF fictício {e(cpf)} · clique para entrar</small></button></form>"""
+    for chave, nome, slug, cpf, senha, rotulo in LOGIN_DEMO:
+        # Link direto (GET /login-demo/<perfil>): entra na hora, sem POST de formulario.
+        botoes_demo += f"""<a class="btn btn-demo" href="/login-demo/{e(chave)}">{e(rotulo)}<small>CPF fictício {e(cpf)} · clique e entre direto no dashboard</small></a>"""
     return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Entrar · Professor Online</title><style>{CSS}</style></head><body>
 <div class="login-wrap"><div class="login-lado">

@@ -80,6 +80,40 @@ class Handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(bruto, keep_blank_values=True)
         return {k: v[0] for k, v in qs.items()}
 
+    def _atributos_cookie(self):
+        """Cookie de sessao compativel com o preview em iframe HTTPS.
+
+        No preview (https://<porta>-<sandbox>.e2b.app) a pagina roda dentro de
+        um iframe cross-site: navegador bloqueia cookie SameSite=Lax nesse
+        contexto e o login parecia nao responder ao clique. La usamos
+        SameSite=None; Secure. Em localhost/HTTP mantemos Lax.
+        """
+        host = (self.headers.get("Host") or "").lower()
+        proto = (self.headers.get("X-Forwarded-Proto") or "").lower()
+        if proto == "https" or host.endswith(".e2b.app") or ".e2b.app:" in host:
+            return "Path=/; HttpOnly; SameSite=None; Secure"
+        return "Path=/; HttpOnly; SameSite=Lax"
+
+    def _entrar(self, conn, cpf, senha, slug, prefixo):
+        """Valida CPF/senha/escola, cria a sessao e redireciona pro dashboard."""
+        cpf = re.sub(r"\D", "", cpf or "")
+        escola = db.escola_por_slug(conn, slug or "")
+        u = conn.execute("SELECT * FROM usuarios WHERE cpf=?", (cpf,)).fetchone()
+        if escola and u and db.verificar_senha(senha or "", u["senha_hash"], u["salt"]):
+            if u["escola_id"] is None or u["escola_id"] == escola["id"]:
+                token = secrets.token_urlsafe(32)
+                csrf = secrets.token_urlsafe(16)
+                conn.execute("INSERT INTO sessoes (token, csrf, usuario_id, escola_id) VALUES (?,?,?,?)",
+                             (token, csrf, u["id"], escola["id"]))
+                conn.commit()
+                attrs = self._atributos_cookie()
+                destino = (prefixo + "/dashboard") if prefixo else "/dashboard"
+                self._redirect(destino, [
+                    f"sessao={token}; {attrs}",
+                    f"escola={escola['slug']}; {attrs}"])
+                return True
+        return None
+
     def _ctx(self, conn, sessao, escola, prefixo):
         usuario = {"id": sessao["uid"], "nome": sessao["nome"], "cpf": sessao["cpf"], "papel": sessao["papel"]}
         return {"prefixo": prefixo, "escola": escola, "usuario": usuario, "csrf": sessao["csrf"]}
@@ -111,6 +145,20 @@ class Handler(BaseHTTPRequestHandler):
                 slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
                 return self._enviar(paginas.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
 
+            if rota.startswith("login-demo/"):
+                # Login ficticio DIRETO (1 clique, sem formulario): perfis demo conhecidos.
+                perfis_demo = {
+                    "maria": ("11111111111", "prof123", "pedro-martins-filho"),
+                    "carlos": ("22222222222", "prof123", "escola-exemplo"),
+                    "ana": ("00000000000", "admin123", "pedro-martins-filho"),
+                }
+                perfil = perfis_demo.get(rota.split("/", 1)[1])
+                if perfil:
+                    resultado = self._entrar(conn, perfil[0], perfil[1], perfil[2], prefixo)
+                    if resultado is not None:
+                        return resultado
+                return self._redirect((prefixo + "/login") if prefixo else "/login")
+
             if not sessao:
                 destino = (prefixo + "/login") if prefixo else "/login"
                 slug_host = slug_do_host(self.headers.get("Host"), conn)
@@ -127,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "sair":
                 conn.execute("DELETE FROM sessoes WHERE token=?", (self._cookies().get("sessao", ""),))
                 conn.commit()
-                return self._redirect("/login", ["sessao=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"])
+                return self._redirect("/login", [f"sessao=; {self._atributos_cookie()}; Max-Age=0"])
 
             if rota == "dashboard":
                 resumo = db.resumo_escola(conn, eid, pid)
@@ -288,23 +336,10 @@ class Handler(BaseHTTPRequestHandler):
             form = self._form()
 
             if rota == "login":
-                cpf = re.sub(r"\D", "", form.get("cpf", ""))
-                senha = form.get("senha", "")
-                slug = form.get("escola_slug", "")
-                escola = db.escola_por_slug(conn, slug)
-                u = conn.execute("SELECT * FROM usuarios WHERE cpf=?", (cpf,)).fetchone()
                 erro = "CPF, senha ou escola invalidos."
-                if escola and u and db.verificar_senha(senha, u["senha_hash"], u["salt"]):
-                    if u["escola_id"] is None or u["escola_id"] == escola["id"]:
-                        token = secrets.token_urlsafe(32)
-                        csrf = secrets.token_urlsafe(16)
-                        conn.execute("INSERT INTO sessoes (token, csrf, usuario_id, escola_id) VALUES (?,?,?,?)",
-                                     (token, csrf, u["id"], escola["id"]))
-                        conn.commit()
-                        destino = (prefixo + "/dashboard") if prefixo else "/dashboard"
-                        return self._redirect(destino, [
-                            f"sessao={token}; Path=/; HttpOnly; SameSite=Lax",
-                            f"escola={escola['slug']}; Path=/; HttpOnly; SameSite=Lax"])
+                resultado = self._entrar(conn, form.get("cpf", ""), form.get("senha", ""), form.get("escola_slug", ""), prefixo)
+                if resultado is not None:
+                    return resultado
                 return self._redirect((prefixo + "/login") if prefixo else "/login?erro=" + urllib.parse.quote(erro))
 
             sessao = self._sessao(conn)
