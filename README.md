@@ -45,7 +45,9 @@ no mesmo sistema para provar o isolamento simultâneo.
 | Escola | Usuário **fictício** | CPF | Senha |
 |---|---|---|---|
 | Escola Paroquial Padre Pio | Maria José da Silva (professora) | `11111111111` | `prof123` |
+| Escola Paroquial Padre Pio | Fernanda Costa (coordenadora — corrige planos) | `33333333333` | `coord123` |
 | Centro Educacional Exemplo | Carlos Eduardo Pereira (professor) | `22222222222` | `prof123` |
+| Centro Educacional Exemplo | Ricardo Almeida (coordenador) | `44444444444` | `coord123` |
 | Gestor da rede | Ana Paula Ribeiro | `00000000000` | `admin123` |
 
 A tela de login é fictícia (selo "ambiente fictício de demonstração") e tem
@@ -56,33 +58,49 @@ faltas e planos gerados automaticamente também são fictícios.
 
 - Login fictício por CPF + senha (hash com PBKDF2), sessão com token + CSRF,
   com botões de acesso rápido para os perfis demo.
-- **Visual refinado em azul**, no padrão das referências: menu lateral com
-  Dashboard, Minhas Turmas, Diário de Classe, Planejamento, Avaliações,
-  Calendário, Comunicados, Bate-Papo e Tutorial; topo com escola ativa,
-  usuário e avatar.
+- **Visual institucional em azul** (sem degradês chamativos, sem animação de
+  "vitrine"): menu lateral com Dashboard, **Área do Professor**, Minhas
+  Turmas, Diário de Classe, Planejamento, Avaliações, Calendário,
+  Comunicados, Bate-Papo e Tutorial; topo com escola ativa, usuário e avatar.
 - **Dashboard completo**: hero da **Escola Paroquial Padre Pio**, cards de
   turmas/alunos/aulas/avaliações, média geral e frequência geral, caixa
   "Conferir antes do relatório" (alunos <75% de frequência, sem notas, abaixo
   da média, planos em rascunho), desempenho por turma, alunos com mais faltas,
   próximos planos e avaliações, comunicados recentes e acesso rápido.
 - Turmas e alunos (detalhe por turma, com link para o boletim do aluno).
-- **Diário de classe / faltas**: chamada por dia (presente/falta/falta
-  justificada — justificada continua contando nos 75%), nota rápida do dia,
-  faltas acumuladas e resumo dos mais faltosos da turma.
+- **Área do Professor**: tela-guia do preenchimento no fluxo dos diários
+  oficiais — 1) plano BNCC enviado à coordenação, 2) aula registrada +
+  chamada, 3) avaliação e notas, 4) conferência no boletim — com a situação
+  de cada etapa por turma e a fila de planos pendentes/devolvidos.
+- **Diário de classe / faltas**: primeiro o formulário **Nova Aula ·
+  Conteúdo ministrado** (data, disciplina, quantidade de aulas, conteúdo e
+  observações), depois a chamada do dia (todos presentes por padrão; o
+  professor só marca falta/falta justificada — justificada continua
+  contando nos 75%), nota rápida do dia, tabela **Registros Diários** das
+  aulas da turma, faltas acumuladas e resumo dos mais faltosos.
 - **Notas**: criar avaliação (turma, disciplina, tipo, bimestre, data) e lançar
   nota 0–10 por aluno, com média e pendentes calculados.
 - **Boletim**: por aluno — média geral e por disciplina, faltas (e justificadas),
   % de frequência e situação; detalhe do aluno com todas as notas e faltas.
   Regra **fictícia** de demonstração, ajustável em `db.py`: média ≥ 6,0
   aprovado · 4,0–5,9 recuperação · frequência < 75% = risco por faltas.
-- **Planos de aula (BNCC)**: CRUD completo por turma/disciplina com unidade
-  temática, objeto de conhecimento, habilidade BNCC, objetivo observável,
-  conteúdo, metodologia, recursos, atividade avaliativa, adaptações,
-  referências e status (Rascunho/Pendente/Validado/Devolvido), com filtros.
+- **Planos de aula (BNCC) + correção da coordenação**: plano completo por
+  turma/disciplina (unidade temática, objeto de conhecimento, habilidade
+  BNCC, objetivo, conteúdo, metodologia, recursos, atividade avaliativa,
+  adaptações, referências) com status Rascunho/Pendente/Validado/Devolvido
+  e filtros por turma/status. O professor salva como **Pendente** para
+  enviar; enquanto Pendente/Validado ele **não edita nem exclui** o plano.
+  A **coordenação** (login próprio por escola) abre a fila de pendentes,
+  confere o plano e registra **parecer**: **Validado** aprova;
+  **Devolvido** devolve com a orientação escrita e o plano volta a ficar
+  editável para o professor ajustar. A devolutiva aparece no plano e na
+  lista de planejamento.
 - **Avaliações**: filtros por turma/disciplina/bimestre, agrupamento por
   bimestre, tabela de avaliações e resumo de notas por aluno.
 - **Calendário Escolar 2026** fictício: cards de dias letivos/meta LDB,
-  meses com eventos, períodos letivos de 200 dias e itens próximos da escola.
+  meses com eventos, períodos letivos de 200 dias, próximas avaliações,
+  planos de aula próximos e as **aulas registradas no diário** (conteúdo
+  ministrado) da escola.
 - Comunicados com busca, recebidos/enviados e publicação isolada por escola.
 - Bate-Papo visual por escola (envio em tempo real numa próxima etapa) e
   Tutorial do Professor em 7 módulos/29 passos.
@@ -112,3 +130,4 @@ faltas e planos gerados automaticamente também são fictícios.
 | `app.py` | Servidor HTTP, roteamento, sessão/CSRF, resolução da escola |
 | `db.py` | Schema, seed das 2 escolas, consultas sempre com `escola_id`, importador CSV |
 | `paginas.py` | HTML/CSS das telas |
+| `tema.py` | Tema institucional: ícones SVG, menu recolhível e Tutorial em modal |

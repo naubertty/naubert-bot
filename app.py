@@ -164,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
                     "maria": ("11111111111", "prof123", "escola-paroquial-padre-pio"),
                     "carlos": ("22222222222", "prof123", "escola-exemplo"),
                     "ana": ("00000000000", "admin123", "escola-paroquial-padre-pio"),
+                    "fernanda": ("33333333333", "coord123", "escola-paroquial-padre-pio"),
+                    "ricardo": ("44444444444", "coord123", "escola-exemplo"),
                 }
                 perfil = perfis_demo.get(rota.split("/", 1)[1])
                 if perfil:
@@ -198,6 +200,29 @@ class Handler(BaseHTTPRequestHandler):
                 stats = db.estatisticas_dashboard(conn, eid, pid)
                 return self._enviar(paginas.pagina_dashboard(ctx, resumo, turmas, total_escola, stats))
 
+            if rota == "preencher":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                itens = []
+                for t in turmas:
+                    alunos_t = db.alunos_da_turma(conn, eid, t["id"])
+                    planos_t = db.listar_planos(conn, eid, pid, turma_id=t["id"])
+                    avs_t = [a for a in db.avaliacoes_detalhadas(conn, eid, pid) if a["turma_id"] == t["id"]]
+                    aulas_t = db.listar_aulas(conn, eid, pid, turma_id=t["id"], limite=200)
+                    bol_t = db.boletim_turma(conn, eid, t["id"])
+                    itens.append({
+                        "turma": t, "alunos": len(alunos_t),
+                        "planos_total": len(planos_t),
+                        "planos_validados": sum(1 for pl in planos_t if pl["status"] == "Validado"),
+                        "planos_pendentes": sum(1 for pl in planos_t if pl["status"] == "Pendente"),
+                        "planos_devolvidos": sum(1 for pl in planos_t if pl["status"] == "Devolvido"),
+                        "aulas_registradas": len(aulas_t),
+                        "avaliacoes": len(avs_t),
+                        "notas_pendentes": sum(a["pendentes_correcao"] for a in avs_t),
+                        "media": (sum(b["media"] for b in bol_t if b["media"] is not None) / max(1, sum(1 for b in bol_t if b["media"] is not None))) if any(b["media"] is not None for b in bol_t) else None,
+                    })
+                planos_coord = db.listar_planos(conn, eid, None if sessao["papel"] in ("coordenador", "gestor") else pid)
+                return self._enviar(paginas.pagina_preencher(ctx, itens, planos_coord))
+
             if rota == "turmas":
                 turmas = db.turmas_da_escola(conn, eid, pid)
                 cont = {t["id"]: len(db.alunos_da_turma(conn, eid, t["id"])) for t in turmas}
@@ -225,7 +250,8 @@ class Handler(BaseHTTPRequestHandler):
                     bol = db.boletim_turma(conn, eid, tsel["id"])
                     faltas_acum = {b["aluno"]["id"]: b["faltas"] for b in bol}
                     resumo_faltas = sorted(bol, key=lambda b: b["faltas"], reverse=True)[:5]
-                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", ""), faltas_acum, resumo_faltas))
+                aulas_lista = db.listar_aulas(conn, eid, pid, turma_id=tsel["id"], limite=20) if tsel else []
+                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", ""), faltas_acum, resumo_faltas, aulas_lista, db.DISCIPLINAS))
 
             if rota == "comunicados":
                 lista_com = db.comunicados(conn, eid)
@@ -299,7 +325,8 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "calendario":
                 return self._enviar(paginas.pagina_calendario(
                     ctx, db.avaliacoes_detalhadas(conn, eid, pid),
-                    db.listar_planos(conn, eid, pid, desde=hoje, limite=8), db.comunicados(conn, eid)))
+                    db.listar_planos(conn, eid, pid, desde=hoje, limite=8), db.comunicados(conn, eid),
+                    db.listar_aulas(conn, eid, pid, limite=8)))
 
             if rota == "planejamento":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -313,6 +340,10 @@ class Handler(BaseHTTPRequestHandler):
                 plano = db.plano_por_id(conn, eid, int(m.group(1)))
                 if not plano:
                     return self._enviar("Plano nao encontrado nesta escola.", status=404)
+                if pid:
+                    turma_plano = db.turma(conn, eid, plano["turma_id"])
+                    if not turma_plano or turma_plano["professor_id"] != pid:
+                        return self._enviar("Plano nao encontrado nesta escola.", status=404)
                 turmas = db.turmas_da_escola(conn, eid, pid)
                 return self._enviar(paginas.pagina_plano_detalhe(ctx, plano, turmas, db.DISCIPLINAS, db.STATUS_PLANO, query.get("msg", "")))
 
@@ -392,10 +423,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar("Token invalido. Volte e tente de novo.", status=400)
             eid = sessao["escola_id"]
 
+            if rota == "diario/aula":
+                if sessao["papel"] == "professor":
+                    trow_aula = db.turma(conn, eid, int(form.get("turma_id") or 0))
+                    if not trow_aula or trow_aula["professor_id"] != sessao["uid"]:
+                        return self._redirect(f"{prefixo}/diario?msg=" + urllib.parse.quote("Turma inválida para este professor."))
+                aula_id = db.registrar_aula(conn, eid, sessao["uid"], form)
+                turma_id = int(form.get("turma_id") or 0)
+                data_aula = form.get("data") or date.today().isoformat()
+                msg = "Aula registrada (conteúdo ministrado salvo)." if aula_id else "Turma inválida para registrar a aula."
+                return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data_aula}&msg=" + urllib.parse.quote(msg))
+
             if rota == "diario/salvar":
                 turma_id = int(form.get("turma_id") or 0)
                 data = form.get("data") or date.today().isoformat()
-                if db.turma(conn, eid, turma_id):
+                trow_diario = db.turma(conn, eid, turma_id)
+                if trow_diario and (sessao["papel"] != "professor" or trow_diario["professor_id"] == sessao["uid"]):
                     db.salvar_diario(conn, eid, turma_id, data, form)
                 return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data}&msg=" + urllib.parse.quote("Diário salvo nesta escola."))
 
@@ -418,12 +461,56 @@ class Handler(BaseHTTPRequestHandler):
                 return self._redirect(f"{prefixo}/notas?avaliacao_id={avaliacao_id}&msg=" + urllib.parse.quote(msg))
 
             if rota == "planejamento/salvar":
+                if sessao["papel"] == "coordenador":
+                    return self._enviar("A coordenação corrige planos com parecer; quem cria e edita é o professor.", status=403)
+                plano_existente = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0)) if form.get("plano_id") else None
+                if sessao["papel"] == "professor":
+                    turma_plano = db.turma(conn, eid, int(form.get("turma_id") or 0))
+                    if not turma_plano or turma_plano["professor_id"] != sessao["uid"]:
+                        return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Turma inválida para este professor."))
+                    if plano_existente:
+                        turma_atual = db.turma(conn, eid, plano_existente["turma_id"])
+                        if not turma_atual or turma_atual["professor_id"] != sessao["uid"]:
+                            return self._enviar("Plano de outra turma/professor.", status=403)
+                if (plano_existente and sessao["papel"] == "professor"
+                        and plano_existente["status"] in ("Pendente", "Validado")):
+                    return self._redirect(f"{prefixo}/planejamento/{plano_existente['id']}?msg=" + urllib.parse.quote(
+                        "Plano enviado para a coordenação: o professor só volta a editar se ele for devolvido."))
+                if sessao["papel"] == "professor":
+                    status_pedido = form.get("status") or "Rascunho"
+                    permitidos = {"Rascunho", "Pendente"}
+                    if plano_existente and plano_existente["status"] == "Devolvido":
+                        permitidos.add("Devolvido")
+                    if status_pedido not in permitidos:
+                        destino_status = f"{prefixo}/planejamento/{plano_existente['id']}" if plano_existente else f"{prefixo}/planejamento"
+                        return self._redirect(destino_status + "?msg=" + urllib.parse.quote(
+                            "Professor salva como Rascunho ou envia como Pendente; Validado/Devolvido é decisão da coordenação."))
                 plano_id = db.salvar_plano(conn, eid, sessao["uid"], form)
                 if plano_id:
                     return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote("Plano de aula salvo."))
                 return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
 
+            if rota == "planejamento/parecer":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas a coordenação pode validar ou devolver planos.", status=403)
+                plano_id = int(form.get("plano_id") or 0)
+                ok_parecer = db.registrar_parecer(conn, eid, plano_id, form.get("status") or "Pendente",
+                                                  form.get("parecer", ""), sessao["uid"])
+                msg = "Parecer registrado: plano atualizado pela coordenação." if ok_parecer else "Plano não encontrado nesta escola."
+                return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote(msg))
+
             if rota == "planejamento/excluir":
+                plano_existente = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0))
+                if sessao["papel"] == "professor" and plano_existente:
+                    turma_atual = db.turma(conn, eid, plano_existente["turma_id"])
+                    if not turma_atual or turma_atual["professor_id"] != sessao["uid"]:
+                        return self._enviar("Plano de outra turma/professor.", status=403)
+                if sessao["papel"] == "coordenador":
+                    return self._enviar("A coordenação corrige planos com parecer; não exclui o plano do professor.", status=403)
+                if (plano_existente and sessao["papel"] == "professor"
+                        and plano_existente["status"] in ("Pendente", "Validado")):
+                    return self._redirect(f"{prefixo}/planejamento/{plano_existente['id']}?msg=" + urllib.parse.quote(
+                        "Plano enviado para a coordenação não pode ser excluído pelo professor."))
                 db.excluir_plano(conn, eid, int(form.get("plano_id") or 0))
                 return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Plano excluído."))
 

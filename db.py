@@ -99,9 +99,23 @@ CREATE TABLE IF NOT EXISTS planos_aula (
     atividade_avaliativa TEXT NOT NULL DEFAULT '',
     adaptacoes TEXT NOT NULL DEFAULT '',
     referencia TEXT NOT NULL DEFAULT '',
+    parecer TEXT NOT NULL DEFAULT '',
+    parecer_por INTEGER,
     status TEXT NOT NULL DEFAULT 'Rascunho',
     criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     atualizado_em TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS aulas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    turma_id INTEGER NOT NULL,
+    professor_id INTEGER,
+    disciplina TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL,
+    quantidade INTEGER NOT NULL DEFAULT 1,
+    conteudo TEXT NOT NULL DEFAULT '',
+    observacoes TEXT NOT NULL DEFAULT '',
+    criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS comunicados (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,6 +174,12 @@ NOMES_FICTICIOS = {
     "00000000000": "Ana Paula Ribeiro",
 }
 
+# Coordenacao pedagogica ficticia (uma por escola): valida/devolve planos de aula.
+COORDENADORES_DEMO = [
+    ("escola-paroquial-padre-pio", "Fernanda Costa", "33333333333", "coord123"),
+    ("escola-exemplo", "Ricardo Almeida", "44444444444", "coord123"),
+]
+
 
 def _migrar(conn):
     """Adiciona colunas/tabelas novas a bancos criados nas versoes anteriores."""
@@ -169,6 +189,8 @@ def _migrar(conn):
         "avaliacoes": [("disciplina", "TEXT NOT NULL DEFAULT 'Matemática'"),
                        ("bimestre", "TEXT NOT NULL DEFAULT '1º Bimestre'"),
                        ("descricao", "TEXT NOT NULL DEFAULT ''")],
+        "planos_aula": [("parecer", "TEXT NOT NULL DEFAULT ''"),
+                        ("parecer_por", "INTEGER")],
     }
     for tabela, colunas in extras.items():
         atuais = {r[1] for r in conn.execute(f"PRAGMA table_info({tabela})")}
@@ -220,6 +242,14 @@ def _dias_letivos_passados(qtd):
     return sorted(dias)
 
 
+def _garantir_coordenadores(conn):
+    for slug, nome, cpf, senha in COORDENADORES_DEMO:
+        esc = conn.execute("SELECT id FROM escolas WHERE slug=?", (slug,)).fetchone()
+        if esc and not conn.execute("SELECT id FROM usuarios WHERE cpf=?", (cpf,)).fetchone():
+            _usuario(conn, nome, cpf, senha, "coordenador", esc["id"])
+    conn.commit()
+
+
 def _seed_extras(conn):
     """Dados ficticios de demonstracao, criados uma vez (tabelas vazias).
 
@@ -227,7 +257,21 @@ def _seed_extras(conn):
     frequencias dos ultimos dias letivos e avaliacoes futuras.
     """
     _nomes_ficticios(conn)
+    _garantir_coordenadores(conn)
     hoje = date.today()
+    # --- aulas (conteudo ministrado) ficticias recentes, 3 por turma ---
+    if conn.execute("SELECT COUNT(*) FROM aulas").fetchone()[0] == 0:
+        conteudos = [
+            ("Matemática", "Contagem e registro de quantidades até 30, com agrupamentos de 5 e 10."),
+            ("Língua Portuguesa", "Leitura compartilhada e escrita de palavras do cotidiano da turma."),
+            ("Ciências", "Observação de seres vivos no pátio e registro com desenho e legenda."),
+        ]
+        for t in conn.execute("SELECT * FROM turmas ORDER BY id").fetchall():
+            for i, dia in enumerate(_dias_letivos_passados(3)):
+                disc, cont = conteudos[i % len(conteudos)]
+                conn.execute(
+                    "INSERT INTO aulas (escola_id, turma_id, professor_id, disciplina, data, quantidade, conteudo) VALUES (?,?,?,?,?,?,?)",
+                    (t["escola_id"], t["id"], t["professor_id"], disc, dia, 2, cont))
     # --- avaliacoes futuras (garante ao menos 3 por escola) ---
     futuras = [
         ("Prova de Língua Portuguesa - Leitura", "Prova", "Língua Portuguesa", 7),
@@ -706,6 +750,55 @@ def salvar_plano(conn, escola_id, usuario_id, form):
 def excluir_plano(conn, escola_id, plano_id):
     conn.execute("DELETE FROM planos_aula WHERE id=? AND escola_id=?", (plano_id, escola_id))
     conn.commit()
+
+
+def registrar_parecer(conn, escola_id, plano_id, status, parecer, usuario_id):
+    """Coordenacao corrige o plano: valida ou devolve com devolutiva escrita."""
+    if status not in STATUS_PLANO:
+        return False
+    plano = plano_por_id(conn, escola_id, plano_id)
+    if not plano:
+        return False
+    conn.execute(
+        "UPDATE planos_aula SET status=?, parecer=?, parecer_por=?, atualizado_em=datetime('now','localtime') WHERE id=? AND escola_id=?",
+        (status, (parecer or "").strip(), usuario_id, plano_id, escola_id))
+    conn.commit()
+    return True
+
+
+# ------------------------- aulas (conteudo ministrado) -------------------------
+def registrar_aula(conn, escola_id, professor_id, form):
+    turma_row = turma(conn, escola_id, int(form.get("turma_id") or 0))
+    if not turma_row:
+        return None
+    try:
+        qtd = max(1, min(10, int(form.get("quantidade") or 1)))
+    except ValueError:
+        qtd = 1
+    cur = conn.execute(
+        """INSERT INTO aulas (escola_id, turma_id, professor_id, disciplina, data, quantidade, conteudo, observacoes)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (escola_id, turma_row["id"], professor_id, form.get("disciplina") or "Matemática",
+         form.get("data") or date.today().isoformat(), qtd,
+         (form.get("conteudo") or "").strip(), (form.get("observacoes") or "").strip()))
+    conn.commit()
+    return cur.lastrowid
+
+
+def listar_aulas(conn, escola_id, professor_id=None, turma_id=None, limite=30):
+    sql = """SELECT a.*, t.nome turma_nome, u.nome professor_nome FROM aulas a
+             JOIN turmas t ON t.id=a.turma_id LEFT JOIN usuarios u ON u.id=a.professor_id
+             WHERE a.escola_id=?"""
+    params = [escola_id]
+    if professor_id:
+        sql += " AND t.professor_id=?"
+        params.append(professor_id)
+    if turma_id:
+        sql += " AND a.turma_id=?"
+        params.append(turma_id)
+    sql += " ORDER BY a.data DESC, a.id DESC LIMIT ?"
+    params.append(limite)
+    return conn.execute(sql, params).fetchall()
 
 
 def importar_alunos_csv(conn, escola_id, texto):

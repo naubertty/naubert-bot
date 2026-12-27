@@ -129,7 +129,7 @@ nav a { padding:8px 12px; }
 """
 
 NAV_PRINCIPAL = [
-    ("dashboard", "Dashboard", "▦"), ("turmas", "Minhas Turmas", "👥"),
+    ("dashboard", "Dashboard", "▦"), ("preencher", "Área do Professor", "✎"), ("turmas", "Minhas Turmas", "👥"),
     ("diario", "Diário de Classe", "📖"), ("planejamento", "Planejamento", "🗓"),
     ("avaliacoes", "Avaliações", "🏅"), ("calendario", "Calendário", "📅"),
     ("comunicados", "Comunicados", "✉"), ("batepapo", "Bate-Papo", "💬"),
@@ -151,6 +151,10 @@ LOGIN_DEMO = [
      "👨‍🏫 Carlos Eduardo — Professor, escola parceira"),
     ("ana", "Ana Paula Ribeiro", "escola-paroquial-padre-pio", "00000000000", "admin123",
      "🧭 Ana Paula — Gestora da rede (qualquer escola)"),
+    ("fernanda", "Fernanda Costa", "escola-paroquial-padre-pio", "33333333333", "coord123",
+     "🧭 Fernanda Costa — Coordenadora (corrige planos), Padre Pio"),
+    ("ricardo", "Ricardo Almeida", "escola-exemplo", "44444444444", "coord123",
+     "🧭 Ricardo Almeida — Coordenador, escola parceira"),
 ]
 
 
@@ -249,7 +253,7 @@ As escolas da rede trabalham <b>simultaneamente no mesmo sistema</b>, cada uma c
 <div style="margin-top:18px"><button type="submit" style="width:100%">Entrar</button></div></form>
 <p style="margin-top:12px;font-size:13px;color:#6b7280;text-align:center">Problemas para acessar? (fictício) — no sistema real, contate a Secretaria.</p>
 <div class="demo"><b>⚠ Login fictício — clique em um perfil para testar sem digitar:</b>{botoes_demo}
-<span style="color:#92400e">Ou digite: prof123 (professores) · admin123 (gestora)</span></div>
+<span style="color:#92400e">Ou digite: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</span></div>
 </div></div></div></body></html>"""
 
 
@@ -331,6 +335,58 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
     return layout("Dashboard", ctx, conteudo, "dashboard")
 
 
+def pagina_preencher(ctx, itens, planos):
+    """Area do Professor: o que preencher, em que ordem, e o que falta."""
+    p = ctx["prefixo"]
+    papel = ctx["usuario"]["papel"]
+    eh_coord = papel in ("coordenador", "gestor")
+    cards = ""
+    for it in itens:
+        t = it["turma"]
+        cards += f"""<div class="caixa"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div><h2>{e(t['nome'])}</h2><p class="sub">{e(t['serie'])} · {e(t['turno'])} · {it['alunos']} alunos</p></div>
+          <span class="tag">Média da turma: {fmt(it['media'])}</span></div>
+          <table><tr><th>Etapa do preenchimento</th><th>Situação nesta turma</th><th></th></tr>
+          <tr><td>1 · Planejamento (BNCC)</td><td>{it['planos_total']} plano(s) · {it['planos_validados']} validado(s) · {it['planos_pendentes']} aguardando correção · {it['planos_devolvidos']} devolvido(s)</td><td><a href="{p}/planejamento?turma_id={t['id']}">Abrir</a></td></tr>
+          <tr><td>2 · Aulas e frequência</td><td>{it['aulas_registradas']} aula(s) com conteúdo registrado</td><td><a href="{p}/diario?turma_id={t['id']}">Registrar</a></td></tr>
+          <tr><td>3 · Avaliações e notas</td><td>{it['avaliacoes']} avaliação(ões) · {it['notas_pendentes']} nota(s) pendente(s)</td><td><a href="{p}/avaliacoes?turma_id={t['id']}">Lançar</a></td></tr>
+          <tr><td>4 · Boletim (conferência)</td><td>Médias, faltas e frequência calculados dos lançamentos</td><td><a href="{p}/boletim?turma_id={t['id']}">Conferir</a></td></tr></table></div>"""
+    fila = ""
+    for pl in planos:
+        if pl["status"] in ("Pendente", "Devolvido"):
+            fila += (f"<tr><td>{e(pl['data_aula'] or '—')}</td><td><b>{e(pl['disciplina'])}</b><br><small>{e(pl['turma_nome'])} · {e(pl['professor_nome'] or '')}</small></td>"
+                     f"<td>{e(pl['objeto_conhecimento'] or pl['unidade_tematica'] or '')}</td><td>{tag_status_plano(pl['status'])}</td>"
+                     f"<td><a href='{p}/planejamento/{pl['id']}'>{'Corrigir / validar' if eh_coord else 'Ver / ajustar'}</a></td></tr>")
+    titulo_fila = "Fila da coordenação — planos para corrigir" if eh_coord else "Meus planos aguardando correção / devolvidos"
+    if eh_coord:
+        titulo_area = "Acompanhamento da coordenação — preenchimento e correção"
+        texto_area = ("Aqui a coordenação acompanha o mesmo preenchimento do professor: plano de aula enviado, aulas/conteúdo registrados, "
+                      "avaliações e boletim. Para corrigir, abra um plano <b>Pendente</b>, confira a habilidade BNCC e o objeto de conhecimento, "
+                      "e registre a decisão: <b>Validado</b> ou <b>Devolvido</b> com parecer escrito para o professor ajustar.")
+        botoes_area = (f'<a class="btn" href="{p}/planejamento?status=Pendente">1 · Corrigir planos pendentes</a>'
+                       f'<a class="btn btn-sec" href="{p}/diario">2 · Acompanhar diário</a>'
+                       f'<a class="btn btn-sec" href="{p}/avaliacoes">3 · Acompanhar avaliações</a>'
+                       f'<a class="btn btn-sec" href="{p}/boletim">4 · Conferir boletim</a>')
+    else:
+        titulo_area = "Área do Professor — como preencher o diário"
+        texto_area = ("Fluxo dos diários online reais, na ordem de trabalho: <b>1)</b> monte o plano de aula (BNCC) e envie para a coordenação; "
+                      "<b>2)</b> registre a aula (conteúdo ministrado) e faça a chamada — todos entram como presentes, você só marca as faltas; "
+                      "<b>3)</b> crie a avaliação e lance as notas; <b>4)</b> confira o boletim, que é calculado automaticamente. "
+                      "A coordenação valida ou devolve o plano com parecer escrito; plano devolvido volta a ficar editável.")
+        botoes_area = (f'<a class="btn" href="{p}/planejamento">1 · Criar plano de aula</a>'
+                       f'<a class="btn btn-sec" href="{p}/diario">2 · Registrar aula e chamada</a>'
+                       f'<a class="btn btn-sec" href="{p}/notas">3 · Lançar notas</a>'
+                       f'<a class="btn btn-sec" href="{p}/boletim">4 · Conferir boletim</a>')
+    conteudo = f"""
+    <div class="caixa"><h2>{titulo_area}</h2>
+    <p class="sub">{texto_area}</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap">{botoes_area}</p></div>
+    {cards or '<div class="caixa empty">Nenhuma turma atribuída.</div>'}
+    <div class="caixa"><h2>{titulo_fila}</h2><p class="sub">Status: <b>Pendente</b> = enviado e aguardando a coordenação · <b>Devolvido</b> = precisa de ajuste do professor · <b>Validado</b> = aprovado pela coordenação.</p>
+    <table><tr><th>Data</th><th>Disciplina / turma</th><th>Objeto de conhecimento</th><th>Status</th><th></th></tr>{fila or '<tr><td colspan="5">Nenhum plano pendente ou devolvido.</td></tr>'}</table></div>"""
+    return layout("Área do Professor", ctx, conteudo, "preencher")
+
+
 def pagina_turmas(ctx, turmas_lista, contagens):
     p = ctx["prefixo"]
     cards = "".join(f"""
@@ -359,7 +415,7 @@ def pagina_turma_detalhe(ctx, turma, alunos):
       <a class="btn btn-sec" href="{p}/planejamento?turma_id={turma['id']}">Planos de aula</a></p></div>""", "turmas")
 
 
-def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", faltas_acum=None, resumo=None):
+def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", faltas_acum=None, resumo=None, aulas_lista=None, disciplinas=None):
     p = ctx["prefixo"]
     faltas_acum = faltas_acum or {}
     opcoes = "".join(f'<option value="{t["id"]}" {"selected" if turma_sel and t["id"]==turma_sel["id"] else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
@@ -394,6 +450,32 @@ def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", falt
     if resumo:
         itens = "".join(f"<li><a href=\"{p}/boletim/aluno/{r['aluno']['id']}\">{e(r['aluno']['nome'])}</a> — {r['faltas']} falta(s), {fmt(r['frequencia'])}% de frequência {tag_situacao(r['situacao'])}</li>" for r in resumo)
         resumo_html = f"<div class='caixa'><h2>🚩 Faltas acumuladas na turma</h2><p class='sub'>Quem mais faltou no período registrado (mínimo 75% de presença)</p><ul style='margin-left:20px;line-height:2'>{itens or '<li>Sem faltas registradas.</li>'}</ul></div>"
+    disciplinas = disciplinas or []
+    op_disc = "".join(f"<option>{e(d)}</option>" for d in disciplinas)
+    aula_form = f"""<form method="post" action="{p}/diario/aula" style="border:1px solid #dbe7f3;border-radius:12px;padding:16px;margin-top:14px">
+      <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+      <input type="hidden" name="turma_id" value="{turma_sel['id'] if turma_sel else ''}">
+      <div class="form-grid">
+        <div><label>Data da aula</label><input type="date" name="data" value="{e(data)}"></div>
+        <div><label>Disciplina</label><select name="disciplina">{op_disc}</select></div>
+        <div><label>Quantidade de aulas</label><input type="number" name="quantidade" value="1" min="1" max="10"></div>
+        <div><label>Conteúdo ministrado *</label><input name="conteudo" required placeholder="Ex.: Contagem de coleções até 30"></div>
+        <div class="form-cheio"><label>Observações (atividade diferenciada, ocorrências)</label><input name="observacoes" placeholder="Opcional"></div>
+      </div><p style="margin-top:12px"><button type="submit">Registrar aula</button></p></form>""" if turma_sel else ""
+    dias_semana = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+    linhas_aulas = ""
+    for a in (aulas_lista or []):
+        try:
+            d = _date.fromisoformat(a["data"])
+            dia_sem = dias_semana[d.weekday()]
+            bim = f"{(d.month - 1) // 3 + 1}º Bim."
+            data_br = d.strftime("%d/%m/%Y")
+        except Exception:
+            dia_sem, bim, data_br = "", "", a["data"]
+        linhas_aulas += (f"<tr><td><b>{e(data_br)}</b></td><td>{e(dia_sem)}</td><td>{e(bim)}</td><td>{a['quantidade']}</td>"
+                         f"<td><b>{e(a['disciplina'])}</b> — {e(a['conteudo'])}</td><td><span class='tag'>Registrado</span></td></tr>")
+    registros_html = f"""<div class="caixa"><h2>Registros Diários</h2><p class="sub">Aulas registradas nesta turma (conteúdo ministrado). A coordenação acompanha estes registros e o status do diário.</p>
+    <table><tr><th>Data</th><th>Dia</th><th>Bimestre</th><th>Aulas</th><th>Conteúdo</th><th>Status</th></tr>{linhas_aulas or '<tr><td colspan="6">Nenhuma aula registrada ainda. Use o formulário acima.</td></tr>'}</table></div>""" if turma_sel else ""
     resumo_dia = f"""<div class="grid3" style="margin-top:18px">
       <div class="card-stat"><small>Presentes no lançamento</small><div class="num">{presentes}</div><span>conforme o último salvamento</span></div>
       <div class="card-stat"><small>Faltas no dia</small><div class="num">{faltas}</div><span>{justif} justificada(s)</span></div>
@@ -406,8 +488,10 @@ def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", falt
       <div style="flex:1;min-width:160px"><label>Data</label><input type="date" name="data" value="{e(data)}"></div>
       <div><button type="submit" class="btn-sec">Carregar</button></div></form>
     {resumo_dia}
-    <h2 style="margin-top:22px">Registros Diários</h2><p class="sub">Desmarque “Presente” para lançar falta. A nota rápida é um registro do dia; as notas oficiais ficam em Avaliações/Lançar Notas.</p>
-    <div style="margin-top:10px">{form}</div></div>{resumo_html}"""
+    <h2 style="margin-top:22px">Nova Aula · Conteúdo ministrado</h2><p class="sub">Registre o que foi dado antes (ou junto) da chamada: data, disciplina, quantidade de aulas e conteúdo — é este registro que a coordenação acompanha.</p>
+    {aula_form}
+    <h2 style="margin-top:22px">Chamada do dia</h2><p class="sub">Todos entram como presentes: desmarque “Presente” só para quem faltou e marque a justificativa quando houver. A nota rápida é um registro do dia; as notas oficiais ficam em Avaliações/Lançar Notas.</p>
+    <div style="margin-top:10px">{form}</div></div>{registros_html}{resumo_html}"""
     return layout("Diário de Classe", ctx, conteudo, "diario")
 
 
@@ -628,7 +712,13 @@ def _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano=None):
         return "2 aulas de 50 min" if campo == "duracao" else ("Rascunho" if campo == "status" else "")
 
     op_turmas = "".join(f'<option value="{t["id"]}" {"selected" if plano is not None and t["id"]==plano["turma_id"] else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
-    op_status = "".join(f'<option {"selected" if val("status")==s else ""}>{e(s)}</option>' for s in status_lista)
+    status_opcoes = status_lista
+    if ctx["usuario"]["papel"] == "professor":
+        # Professor não se auto-valida: ele salva em Rascunho ou envia (Pendente).
+        status_opcoes = ["Rascunho", "Pendente"]
+        if plano is not None and val("status") == "Devolvido":
+            status_opcoes = ["Devolvido", "Rascunho", "Pendente"]
+    op_status = "".join(f'<option {"selected" if val("status")==s else ""}>{e(s)}</option>' for s in status_opcoes)
     campos = f'<div><label>Turma *</label><select name="turma_id" required>{op_turmas}</select></div><div><label>Situação do plano</label><select name="status">{op_status}</select></div>'
     for campo, rotulo, tipo, ph in _CAMPOS_FORM_PLANO:
         if campo == "disciplina":
@@ -648,20 +738,39 @@ def _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano=None):
     <p style="margin-top:16px"><button type="submit">{"Salvar alterações" if plano is not None else "Criar plano de aula"}</button></p></form>"""
 
 
+def bloco_inferior_planejamento(ctx, turmas_lista, disciplinas, status_lista, papel):
+    p = ctx["prefixo"]
+    if papel == "coordenador":
+        return f"""<div class="caixa" id="novo-plano"><h2>Correção de planos</h2>
+    <p class="sub">A coordenação não cria o plano do professor: ela confere e corrige. Use o filtro de status para abrir a fila e clique em <b>Corrigir / validar</b>.</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="{p}/planejamento?status=Pendente">Ver pendentes</a><a class="btn btn-sec" href="{p}/planejamento?status=Devolvido">Ver devolvidos</a><a class="btn btn-sec" href="{p}/planejamento?status=Validado">Ver validados</a></p></div>"""
+    return f"""<div class="caixa" id="novo-plano"><h2>Novo Plano de Aula</h2><p class="sub">Selecione turma, disciplina e período. Preencha tema/objeto, habilidade BNCC, objetivos, metodologias, recursos e avaliação. Para enviar à coordenação, salve com status <b>Pendente</b>.</p>
+    {_form_plano(ctx, turmas_lista, disciplinas, status_lista)}</div>"""
+
+
 def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, msg="", turma_sel="", status_sel=""):
     p = ctx["prefixo"]
+    papel = ctx["usuario"]["papel"]
+    eh_coord = papel in ("coordenador", "gestor")
     op_turmas = "<option value=''>Todas as turmas</option>" + "".join(f'<option value="{t["id"]}" {"selected" if str(t["id"])==str(turma_sel) else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
     op_status = "<option value=''>Todos os status</option>" + "".join(f'<option {"selected" if status_sel==s else ""}>{e(s)}</option>' for s in status_lista)
     linhas = ""
     for pl in planos:
         dia = int(str(pl["data_aula"])[8:10]) if pl["data_aula"] and len(str(pl["data_aula"])) == 10 else 1
         quinzena = "Quinzena 1" if dia <= 15 else "Quinzena 2"
+        if eh_coord:
+            rotulo_acao = "Corrigir / validar"
+            acao_html = f"<a href='{p}/planejamento/{pl['id']}'>{rotulo_acao}</a>"
+        elif papel == "professor" and pl["status"] in ("Pendente", "Validado"):
+            acao_html = f"<a href='{p}/planejamento/{pl['id']}'>Ver</a>"
+        else:
+            acao_html = (f"<a href='{p}/planejamento/{pl['id']}'>Ver / editar</a> "
+                         f"<form method='post' action='{p}/planejamento/excluir' style='display:inline'><input type='hidden' name='csrf' value=\"{e(ctx['csrf'])}\">"
+                         f"<input type='hidden' name='plano_id' value=\"{pl['id']}\"><button type='submit' class='btn-perigo' style='padding:6px 12px;font-size:12px'>Excluir</button></form>")
         linhas += (f"<tr><td>{e(pl['data_aula'] or '—')}<br><small style='color:#7b8aa0'>{quinzena}</small></td><td><b>{e(pl['disciplina'])} · {quinzena}</b><br><small style='color:#7b8aa0'>{e(pl['turma_nome'])}</small></td>"
                    f"<td>{e(pl['objeto_conhecimento'] or pl['unidade_tematica'] or 'Sem objeto definido')}<br><small style='color:#7b8aa0'>{e(pl['habilidade_bncc'])}</small></td>"
-                   f"<td>{tag_status_plano(pl['status'])}</td>"
-                   f"<td><a href='{p}/planejamento/{pl['id']}'>Ver / editar</a> "
-                   f"<form method='post' action='{p}/planejamento/excluir' style='display:inline'><input type='hidden' name='csrf' value=\"{e(ctx['csrf'])}\">"
-                   f"<input type='hidden' name='plano_id' value=\"{pl['id']}\"><button type='submit' class='btn-perigo' style='padding:6px 12px;font-size:12px'>Excluir</button></form></td></tr>")
+                   f"<td>{tag_status_plano(pl['status'])}<br><small style='color:#7b8aa0'>{e((pl['parecer'] or '')[:90])}</small></td>" if ('parecer' in pl.keys() and pl['parecer']) else f"<td>{tag_status_plano(pl['status'])}</td>"
+                   f"<td>{acao_html}</td></tr>")
     conteudo = f"""
     {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
     <div class="tabs"><span class="tab ativa">Planos de Aula</span><span class="tab inativa" title="Os planos anuais entram numa próxima etapa">Planos Anuais · em breve</span><span style="margin-left:auto"><a class="btn" href="#novo-plano">+ Novo Plano</a></span></div>
@@ -671,9 +780,8 @@ def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, ms
       <div style="flex:1;min-width:160px"><label>Status</label><select name="status">{op_status}</select></div>
       <div><button type="submit" class="btn-sec">Filtrar</button></div></form>
     <table><tr><th>Data</th><th>Plano / turma</th><th>Objeto / habilidade BNCC</th><th>Status</th><th></th></tr>
-    {linhas or '<tr><td colspan="5">Nenhum plano encontrado. Crie o primeiro abaixo.</td></tr>'}</table></div>
-    <div class="caixa" id="novo-plano"><h2>➕ Novo Plano de Aula</h2><p class="sub">Selecione turma, disciplina e período. Preencha tema/objeto, habilidade BNCC, objetivos, metodologias, recursos e avaliação.</p>
-    {_form_plano(ctx, turmas_lista, disciplinas, status_lista)}</div>"""
+    {linhas or '<tr><td colspan="5">Nenhum plano encontrado.</td></tr>'}</table></div>
+    {bloco_inferior_planejamento(ctx, turmas_lista, disciplinas, status_lista, papel)}"""
     return layout("Planejamento", ctx, conteudo, "planejamento")
 
 
@@ -683,6 +791,36 @@ def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, ms
         corpo = _nl(v) or '<span style="color:#9ca3af">não preenchido</span>'
         return f"<h3 style='margin:16px 0 4px;font-size:14px'>{rotulo}</h3><p style='line-height:1.6'>{corpo}</p>"
 
+    papel = ctx["usuario"]["papel"]
+    eh_coord = papel in ("coordenador", "gestor")
+    travado = (papel == "professor" and plano["status"] in ("Pendente", "Validado"))
+    op_parecer = "".join(f'<option {"selected" if plano["status"]==s else ""}>{e(s)}</option>' for s in ["Pendente", "Validado", "Devolvido"])
+    parecer_txt = plano["parecer"] if "parecer" in plano.keys() else ""
+    bloco_parecer = ""
+    if parecer_txt:
+        bloco_parecer = (f"<div class='caixa' style='border-color:#9fd0ff'><h2>Devolutiva da coordenação</h2>"
+                         f"<p style='line-height:1.7'>{_nl(parecer_txt)}</p>"
+                         f"<p class='sub'>Status atual: {tag_status_plano(plano['status'])}</p></div>")
+    form_coord = ""
+    if eh_coord:
+        form_coord = f"""<div class="caixa"><h2>Correção da coordenação</h2>
+        <p class="sub">Confira turma, disciplina e habilidade BNCC. Se estiver tudo certo, <b>valide</b>. Se precisar de ajuste, <b>devolva</b> com a orientação escrita — o plano volta a ficar editável para o professor. Observação não é obrigatória para validar.</p>
+        <form method="post" action="{ctx['prefixo']}/planejamento/parecer">
+          <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+          <input type="hidden" name="plano_id" value="{plano['id']}">
+          <label>Decisão</label><select name="status">{op_parecer}</select>
+          <label>Parecer / observação para o professor</label>
+          <textarea name="parecer" rows="4" placeholder="Ex.: Validado. Sugestão: incluir uma dinâmica de fechamento.">{e(parecer_txt or '')}</textarea>
+          <p style="margin-top:14px"><button type="submit">Salvar parecer</button></p></form></div>"""
+    if travado:
+        bloco_edicao = ("<div class='caixa'><h2>Plano enviado para a coordenação</h2>"
+                        "<p class='sub'>Enquanto estiver <b>Pendente</b> ou <b>Validado</b>, o professor não edita o plano — igual aos diários oficiais. Se a coordenação <b>devolver</b>, ele volta a ficar editável aqui.</p></div>")
+    elif eh_coord:
+        bloco_edicao = ""
+    else:
+        bloco_edicao = ("<div class='caixa'><h2>Editar plano</h2>"
+                        "<p class='sub'>Para enviar para correção, salve com o status <b>Pendente</b>. Em <b>Rascunho</b> ele ainda é só seu; <b>Devolvido</b> significa que a coordenação pediu ajuste.</p>"
+                        + _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano) + "</div>")
     conteudo = f"""
     {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
     <p style="margin-bottom:14px"><a href="{ctx['prefixo']}/planejamento">← Todos os planos</a></p>
@@ -699,7 +837,7 @@ def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, ms
     {bloco("♿ Adaptações / inclusão", "adaptacoes")}
     {bloco("📖 Referências", "referencia")}
     </div>
-    <div class="caixa"><h2>✏️ Editar plano</h2>{_form_plano(ctx, turmas_lista, disciplinas, status_lista, plano)}</div>"""
+    {bloco_parecer}{form_coord}{bloco_edicao}"""
     return layout("Plano de Aula", ctx, conteudo, "planejamento")
 
 
@@ -736,7 +874,7 @@ def pagina_comunicados(ctx, lista, msg="", busca=""):
     return layout("Comunicados", ctx, conteudo, "comunicados")
 
 
-def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista):
+def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, aulas_lista=None):
     meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
              "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
     dias_badge = {1: 0, 2: 12, 3: 23, 4: 19}
@@ -785,6 +923,9 @@ def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista):
             ("3º Período", "03/08/2026 a 02/10/2026", 45), ("4º Período", "05/10/2026 a 18/12/2026", 51)])
     proximos = "".join(f"<li><b>{e(a['titulo'])}</b> — {e(a['disciplina'])} · {e(a['data'] or 'a definir')}</li>" for a in avaliacoes_lista if a["data"]) or "<li>Nenhuma avaliação cadastrada.</li>"
     planos = "".join(f"<li><b>{e(pl['disciplina'])}</b> — {e(pl['turma_nome'])} · {e(pl['data_aula'])}</li>" for pl in planos_lista) or "<li>Nenhum plano próximo.</li>"
+    aulas = "".join(
+        f"<li><b>{e(a['data'])}</b> — {e(a['disciplina'])} · {e(a['turma_nome'])}<br><small style='color:#7b8aa0'>{e(a['conteudo'])}</small></li>"
+        for a in (aulas_lista or [])) or "<li>Nenhuma aula registrada ainda. Registre no Diário de Classe.</li>"
     conteudo = f"""
     <div style="margin-bottom:18px"><h2 style="font-size:24px;color:#102a4c">📅 Calendário Escolar 2026</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">09/02/2026 — 18/12/2026 · calendário fictício de demonstração no padrão da referência</p></div>
     <div class="cal-resumo">
@@ -800,7 +941,8 @@ def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista):
     <div class="grid2">
       <div class="caixa"><h2>Próximas avaliações desta escola</h2><ul class="mini-lista">{proximos}</ul></div>
       <div class="caixa"><h2>Planos de aula próximos</h2><ul class="mini-lista">{planos}</ul></div>
-    </div>"""
+    </div>
+    <div class="caixa"><h2>Aulas registradas no diário</h2><p class="sub">Conteúdos ministrados mais recentes nesta escola — o calendário conversa com o Diário de Classe, não é só uma tabela de feriados.</p><ul class="mini-lista">{aulas}</ul></div>"""
     return layout("Calendário Escolar", ctx, conteudo, "calendario")
 
 
