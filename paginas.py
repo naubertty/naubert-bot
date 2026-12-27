@@ -2,6 +2,7 @@
 import calendar as _calendario
 import html
 from datetime import date as _date
+from tema import CSS_TEMA, ICONES, JS_TEMA
 
 def e(valor):
     return html.escape(str(valor if valor is not None else ""))
@@ -153,6 +154,9 @@ LOGIN_DEMO = [
 ]
 
 
+CSS += CSS_TEMA
+
+
 def fmt(valor, casas=1):
     if valor is None:
         return "—"
@@ -187,7 +191,7 @@ document.addEventListener('submit',function(e){try{var url=new URL(e.target.acti
 
 def _links_nav(p, itens, ativo):
     return "".join(
-        f'<a href="{p}/{slug}" class="{"ativo" if slug==ativo else ""}"><span>{ic}</span><span>{rot}</span></a>'
+        f'<a href="{p}/{slug}" class="{"ativo" if slug==ativo else ""}"><span class="ic">{ICONES.get(slug, ic)}</span><span>{rot}</span></a>'
         for slug, rot, ic in itens)
 
 
@@ -208,12 +212,12 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
 <div class="rodape"><nav>
 <a href="{p}/perfil" class="{"ativo" if ativo=="perfil" else ""}"><span>👤</span><span>Meu Perfil</span></a>
 <a href="{p}/sair"><span>↩</span><span>Sair</span></a></nav></div></aside>
-<main><div class="topo"><span class="hamb">☰</span><h1>{e(titulo)}</h1>
+<main><div class="topo"><button type="button" class="hamb" aria-label="Recolher ou abrir menu">☰</button><h1>{e(titulo)}</h1>
 <span class="selo-escola" title="Escola ativa">🏫 {e(ctx['escola']['nome'])}</span>
 <div class="dir"><a href="{p}/comunicados" title="Comunicados">🔔</a>
 <div style="text-align:right;line-height:1.15"><b style="font-size:13px">{e(u['nome'])}</b><br><small style="color:#7b8aa0">{e(u['papel'])}</small></div>
 <div class="avatar">{e(ini)}</div></div></div>
-<div class="conteudo">{conteudo}</div></main>{SCRIPT_TOKEN}</body></html>"""
+<div class="conteudo">{conteudo}</div></main>{SCRIPT_TOKEN}{JS_TEMA}</body></html>"""
 
 
 def pagina_login(escolas_lista, slug_sel="", erro=""):
@@ -297,11 +301,6 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
       <div class="card-stat"><div class="stat-topo"><div><small>Aulas</small><div class="num">{resumo.get('aulas_registradas', resumo['aulas_hoje'])}</div><span>registros de diário · {stats.get('faltas_hoje',0)} falta(s) hoje</span></div><span class="icone-azul">📖</span></div></div>
       <div class="card-stat"><div class="stat-topo"><div><small>Avaliações</small><div class="num">{resumo['pendentes']}</div><span>notas pendentes · {resumo.get('avaliacoes_total', 0)} avaliação(ões) no total</span></div><span class="icone-azul">🏅</span></div></div>
     </div>
-    <div class="grid3">
-      <div class="card-stat"><small>Média geral</small><div class="num">{fmt(stats.get('media_geral'))}</div><span>notas lançadas · escala 0–10</span></div>
-      <div class="card-stat"><small>Frequência geral</small><div class="num">{fmt(stats.get('frequencia_geral'))}%</div><span>meta mínima de 75% (LDB)</span>{barra(stats.get('frequencia_geral')) if stats.get('frequencia_geral') is not None else ''}</div>
-      <div class="card-stat"><small>Precisam de atenção</small><div class="num">{stats.get('em_risco',0) + stats.get('sem_notas',0) + stats.get('abaixo_media',0)}</div><span>risco por faltas, sem notas ou abaixo da média</span></div>
-    </div>
     <h2 class="titulo-secao">Acesso Rápido</h2>
     <div class="acesso">
       <a href="{p}/turmas"><span class="conta">{total_turmas_escola} na escola</span><span class="icone">👥</span><b>Minhas Turmas</b><small>Visualize turmas, alunos e horários</small><span class="seta">›</span></a>
@@ -310,6 +309,11 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
       <a href="{p}/avaliacoes"><span class="conta">{resumo['pendentes']} pendente(s)</span><span class="icone">🏅</span><b>Avaliações</b><small>Provas, trabalhos, notas e médias</small><span class="seta">›</span></a>
       <a href="{p}/calendario"><span class="icone">📅</span><b>Calendário</b><small>Períodos letivos, eventos e feriados</small><span class="seta">›</span></a>
       <a href="{p}/comunicados"><span class="icone">✉</span><b>Comunicados</b><small>Ofícios e mensagens da escola</small><span class="seta">›</span></a>
+    </div>
+    <div class="grid3" style="margin-top:18px">
+      <div class="card-stat"><small>Média geral</small><div class="num">{fmt(stats.get('media_geral'))}</div><span>notas lançadas · escala 0–10</span></div>
+      <div class="card-stat"><small>Frequência geral</small><div class="num">{fmt(stats.get('frequencia_geral'))}%</div><span>meta mínima de 75% (LDB)</span>{barra(stats.get('frequencia_geral')) if stats.get('frequencia_geral') is not None else ''}</div>
+      <div class="card-stat"><small>Precisam de atenção</small><div class="num">{stats.get('em_risco',0) + stats.get('sem_notas',0) + stats.get('abaixo_media',0)}</div><span>risco por faltas, sem notas ou abaixo da média</span></div>
     </div>
     <div class="grid2" style="margin-top:18px">
       <div class="caixa"><h2>📊 Desempenho por turma</h2><p class="sub">Média das notas e frequência acumulada registrada</p>
@@ -843,7 +847,7 @@ def pagina_tutorial(ctx):
           <p style="margin-top:14px"><a class="btn btn-sec" href="{p}/{rota}">Abrir {e(titulo)}</a></p></details>"""
     conteudo = f"""
     <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:18px"><span class="icone-azul" style="width:48px;height:48px;font-size:22px">📘</span>
-      <div><h2 style="font-size:22px;color:#102a4c">Tutorial do Professor</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">{len(modulos)} módulos · {total} passos no total · clique num módulo para expandir</p></div></div>
+      <div><h2 style="font-size:22px;color:#102a4c">Tutorial do Professor</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">{len(modulos)} módulos · {total} passos no total · clique num módulo para ver o passo a passo</p></div></div>
     <div class="tutorial-grid">{cards}</div>"""
     return layout("Tutorial", ctx, conteudo, "tutorial")
 
