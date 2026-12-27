@@ -25,39 +25,38 @@ CSS_TEMA = """
 :root{--azul:#1769b5;--azul-e:#0f4c87;--marrom:#6b4226;--marrom-e:#4a2c18;--areia:#f3ece5}
 @view-transition{navigation:auto}
 body{background:#f8f9fb}
-aside{background:#174a75;transition:width .25s ease,padding .25s ease}
+aside{background:linear-gradient(180deg,#7a4c2d,var(--marrom) 45%,var(--marrom-e));transition:width .25s ease,padding .25s ease}
 .svg{width:18px;height:18px;flex-shrink:0}
 .ic{display:inline-flex}
-nav a{border-radius:8px;transition:background .15s}
-nav a:hover{transform:none}
-nav a.ativo{background:rgba(255,255,255,.18);color:#fff;box-shadow:inset 3px 0 0 #fff}
-.hamb{background:none;border:0;box-shadow:none;padding:6px 9px;color:var(--azul-e);font-size:20px}
-.hamb:hover{background:#eef4fa}
+nav a{border-radius:999px;transition:background .2s,transform .2s}
+nav a:hover{transform:translateX(4px)}
+nav a.ativo{background:#fff;color:var(--marrom-e);box-shadow:0 4px 12px rgba(0,0,0,.18)}
+.hamb{background:none;border:0;box-shadow:none;padding:6px 9px;color:var(--marrom);font-size:20px}
+.hamb:hover{background:var(--areia)}
 body.recolhido aside{width:68px}
 body.recolhido :is(aside .logo>span+span,nav a span+span,.nav-grupo){display:none}
-h2,h2.titulo-secao,.caixa h2{color:#17324e}
-.hero-escola h2{color:#fff}
-button,.btn{border-radius:8px;background:var(--azul);box-shadow:none;transition:background .15s}
-button:hover,.btn:hover{background:var(--azul-e);transform:none}
+h2,h2.titulo-secao,.caixa h2{color:var(--marrom-e)}
+button,.btn{border-radius:999px;background:var(--azul);transition:transform .15s,background .2s,box-shadow .2s}
+button:hover,.btn:hover{background:var(--azul-e);transform:translateY(-2px)}
 button:active,.btn:active{transform:scale(.97)}
-.btn-sec{background:#eef4fa;color:var(--azul-e);border-color:#cfdce9}.btn-sec:hover{background:#e0ebf5}
-.btn-perigo{background:#b91c1c}.btn-demo{background:#fff;color:var(--azul-e);border-radius:10px}
-.avatar{background:var(--azul)}
-.selo-escola,.banner-escola{background:#eef4fa;color:var(--azul-e);border-color:#cfdce9}
-.login-lado{background:var(--azul-e)}
-.hero-escola{background:var(--azul-e);border-bottom:0}
-.card-stat,.card-turma,.tutorial-card,.caixa,.mes-card{border-radius:10px;box-shadow:0 1px 3px rgba(23,50,80,.05)}
-.card-stat,.card-turma,.tutorial-card{transition:none}
-.card-stat:hover,.card-turma:hover,.tutorial-card:hover{transform:none;box-shadow:0 4px 14px rgba(23,50,80,.07)}
-.acesso a{border:1px solid #dbe7f3;color:#17233b;min-height:132px;background:#fff;box-shadow:none}
-.acesso a:nth-child(even){background:#fff}
-.acesso a:hover{transform:none;box-shadow:0 4px 14px rgba(23,50,80,.07);border-color:#9fd0ff}
-.acesso :is(b,small,.seta){color:inherit}.acesso b{color:#102a4c}.acesso small{color:#7b8aa0}.acesso .icone,.acesso .conta{background:#e3f1ff;color:#1769b5}
-.acesso .seta{color:#9fb2c8;transition:none}.acesso a:hover .seta{transform:none}
-.mes-head{background:var(--azul)}.mes-card:nth-child(even) .mes-head{background:var(--azul-e)}
+.btn-sec{background:var(--areia);color:var(--marrom-e);border-color:#e0d2c5}.btn-sec:hover{background:#e8dbcf}
+.btn-perigo{background:#b91c1c}.btn-demo{background:#fff;color:var(--azul-e);border-radius:14px}
+.avatar{background:var(--marrom)}
+.selo-escola,.banner-escola{background:var(--areia);color:var(--marrom-e);border-color:#e0d2c5}
+.hero-escola{background:linear-gradient(120deg,var(--azul),var(--azul-e));border-bottom:5px solid var(--marrom)}
+.hero-escola h2{color:#fff}
+.card-stat,.card-turma,.tutorial-card,.caixa,.mes-card{border-radius:20px}
+.card-stat,.card-turma,.tutorial-card{transition:transform .2s,box-shadow .2s}
+.card-stat:hover,.card-turma:hover,.tutorial-card:hover{transform:translateY(-3px);box-shadow:0 12px 24px rgba(74,44,24,.12)}
+.acesso a{border:0;color:#fff;min-height:150px;background:linear-gradient(135deg,#2b84d6,var(--azul-e));transition:transform .2s,box-shadow .2s}
+.acesso a:nth-child(even){background:linear-gradient(135deg,#8a5a38,var(--marrom-e))}
+.acesso a:hover{transform:translateY(-5px);box-shadow:0 16px 28px rgba(30,30,60,.22)}
+.acesso :is(b,small,.seta){color:#fff}.acesso .icone,.acesso .conta{background:rgba(255,255,255,.2);color:#fff}
+.acesso .seta{transition:transform .2s}.acesso a:hover .seta{transform:translateX(6px)}
+.mes-head{background:var(--azul)}.mes-card:nth-child(even) .mes-head{background:var(--marrom)}
 .tutorial-card summary{min-height:150px}
 .table-rolagem{overflow-x:auto}
-dialog{margin:auto;width:min(560px,92vw);border:0;border-radius:12px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.3);color:#17233b}
+dialog{margin:auto;width:min(560px,92vw);border:0;border-radius:24px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.3);color:#17233b}
 dialog[open]{animation:surgir .3s ease}
 dialog::backdrop{background:rgba(30,18,10,.6)}
 .prog{height:8px;border-radius:9px;background:var(--areia);margin:16px 0}
@@ -66,8 +65,10 @@ dialog::backdrop{background:rgba(30,18,10,.6)}
 .acoes{display:flex;justify-content:space-between;gap:10px;margin-top:16px}
 button:disabled{opacity:.4;pointer-events:none}
 @keyframes surgir{from{opacity:0;transform:translateY(12px)}}
-.conteudo>*{animation:none}
-:focus-visible{outline:3px solid #7db8ec;outline-offset:2px}
+.conteudo>*{animation:surgir .4s ease backwards}
+.conteudo>:nth-child(2){animation-delay:.06s}.conteudo>:nth-child(3){animation-delay:.12s}
+.conteudo>:nth-child(n+4){animation-delay:.18s}
+:focus-visible{outline:3px solid #f0b36b;outline-offset:2px}
 @media(max-width:900px){aside{width:68px}nav a .ic{display:inline-flex}.nav-grupo{display:none}.topo .dir>div:not(.avatar),.selo-escola{display:none}.conteudo{padding:16px}.tutorial-grid{grid-template-columns:1fr}.caixa{overflow-x:auto}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
