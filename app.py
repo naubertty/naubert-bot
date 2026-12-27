@@ -1,0 +1,287 @@
+"""Professor Online (clone multi-escola) — servidor em Python puro (sem dependencias).
+
+Como as escolas trabalham simultaneamente num sistema so:
+  1. Cada escola e uma linha em `escolas` (slug proprio).
+  2. A escola da sessao e resolvida no servidor, nesta ordem:
+     caminho /e/<slug>/...  >  subdominio <slug>.dominio  >  escola do login.
+  3. Toda consulta filtra por esse escola_id (ver db.py).
+Logo: pedro-martins-filho.seusite.com e (futura) escola2.seusite.com podem
+apontar para ESTE servidor; e a mesma maquina/base atende as duas ao mesmo tempo.
+
+Rodar:  python3 app.py        (PORTA via variavel PORT, padrao 8000)
+"""
+import json
+import os
+import re
+import secrets
+import urllib.parse
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import db
+import paginas
+
+
+def slug_do_host(host, conn):
+    rotulo = (host or "").split(":")[0].split(".")[0]
+    if rotulo and rotulo not in ("localhost",):
+        return db.escola_por_slug(conn, rotulo)
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    # ---------- utilidades ----------
+    def _cookies(self):
+        out = {}
+        for par in (self.headers.get("Cookie") or "").split(";"):
+            if "=" in par:
+                k, v = par.strip().split("=", 1)
+                out[k] = v
+        return out
+
+    def _sessao(self, conn):
+        tok = self._cookies().get("sessao")
+        if not tok:
+            return None
+        row = conn.execute(
+            """SELECT s.csrf, s.escola_id, u.id uid, u.nome, u.cpf, u.papel, u.escola_id dono
+               FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token=?""", (tok,)
+        ).fetchone()
+        return row
+
+    def _enviar(self, corpo, tipo="text/html; charset=utf-8", status=200, extra=None):
+        dados = corpo.encode() if isinstance(corpo, str) else corpo
+        self.send_response(status)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(dados)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _redirect(self, para, cookies=None):
+        extra = {"Location": para}
+        corpo = ""
+        if cookies:
+            extra["Set-Cookie"] = "; ".join(cookies)
+            # varios Set-Cookie precisam de headers separados:
+            self.send_response(302)
+            self.send_header("Location", para)
+            for c in cookies:
+                self.send_header("Set-Cookie", c)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._enviar(corpo, status=302, extra=extra)
+
+    def _form(self):
+        tam = int(self.headers.get("Content-Length") or 0)
+        bruto = self.rfile.read(tam).decode() if tam else ""
+        qs = urllib.parse.parse_qs(bruto, keep_blank_values=True)
+        return {k: v[0] for k, v in qs.items()}
+
+    def _ctx(self, conn, sessao, escola, prefixo):
+        usuario = {"id": sessao["uid"], "nome": sessao["nome"], "cpf": sessao["cpf"], "papel": sessao["papel"]}
+        return {"prefixo": prefixo, "escola": escola, "usuario": usuario, "csrf": sessao["csrf"]}
+
+    def _professor_id(self, sessao):
+        return sessao["uid"] if sessao["papel"] == "professor" else None
+
+    # ---------- roteamento ----------
+    def do_GET(self):
+        conn = db.conectar()
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+            partes = [p for p in parsed.path.split("/") if p]
+            prefixo = ""
+            slug_caminho = None
+            if len(partes) >= 2 and partes[0] == "e" and db.escola_por_slug(conn, partes[1]):
+                slug_caminho = partes[1]
+                prefixo = f"/e/{slug_caminho}"
+                partes = partes[2:]
+            rota = "/".join(partes) or "dashboard"
+
+            if rota.startswith("api/"):
+                return self._api(conn, rota, query)
+
+            sessao = self._sessao(conn)
+
+            if rota == "login":
+                slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
+                return self._enviar(paginas.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
+
+            if not sessao:
+                destino = (prefixo + "/login") if prefixo else "/login"
+                slug_host = slug_do_host(self.headers.get("Host"), conn)
+                if slug_host and not prefixo:
+                    destino = f"/e/{slug_host['slug']}/login"
+                return self._redirect(destino)
+
+            # Escola da sessao manda (nunca o que o navegador pediu).
+            escola = conn.execute("SELECT * FROM escolas WHERE id=?", (sessao["escola_id"],)).fetchone()
+            ctx = self._ctx(conn, sessao, escola, prefixo)
+            eid, pid = escola["id"], self._professor_id(sessao)
+            hoje = date.today().isoformat()
+
+            if rota == "sair":
+                conn.execute("DELETE FROM sessoes WHERE token=?", (self._cookies().get("sessao", ""),))
+                conn.commit()
+                return self._redirect("/login", ["sessao=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"])
+
+            if rota == "dashboard":
+                resumo = db.resumo_escola(conn, eid, pid)
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                total_escola = len(db.turmas_da_escola(conn, eid))
+                return self._enviar(paginas.pagina_dashboard(ctx, resumo, turmas, total_escola))
+
+            if rota == "turmas":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                cont = {t["id"]: len(db.alunos_da_turma(conn, eid, t["id"])) for t in turmas}
+                return self._enviar(paginas.pagina_turmas(ctx, turmas, cont))
+
+            m = re.fullmatch(r"turmas/(\d+)", rota)
+            if m:
+                t = db.turma(conn, eid, int(m.group(1)))
+                if not t:
+                    return self._enviar("Turma nao encontrada nesta escola.", status=404)
+                return self._enviar(paginas.pagina_turma_detalhe(ctx, t, db.alunos_da_turma(conn, eid, t["id"])))
+
+            if rota == "diario":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                data = query.get("data", hoje)
+                tsel = None
+                if query.get("turma_id"):
+                    tsel = db.turma(conn, eid, int(query["turma_id"]))
+                elif turmas:
+                    tsel = turmas[0]
+                alunos = db.alunos_da_turma(conn, eid, tsel["id"]) if tsel else []
+                lanc = db.lancamentos(conn, eid, tsel["id"], data) if tsel else {}
+                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", "")))
+
+            if rota == "comunicados":
+                return self._enviar(paginas.pagina_comunicados(ctx, db.comunicados(conn, eid), query.get("msg", "")))
+
+            if rota == "avaliacoes":
+                linhas = "".join(f"<tr><td><b>{paginas.e(a['titulo'])}</b></td><td>{paginas.e(a['tipo'])}</td><td>{a['pendentes_correcao']}</td></tr>" for a in db.avaliacoes(conn, eid)) or "<tr><td colspan='3'>Nenhuma avaliacao.</td></tr>"
+                return self._enviar(paginas.pagina_simples(ctx, "Avaliações", "avaliacoes", f"<table><tr><th>Titulo</th><th>Tipo</th><th>Pendentes de correcao</th></tr>{linhas}</table>"))
+
+            if rota == "calendario":
+                itens = "".join(f"<li><b>{paginas.e(a['titulo'])}</b> — {paginas.e(a['data'] or 'a definir')}</li>" for a in db.avaliacoes(conn, eid))
+                coms = "".join(f"<li><b>{paginas.e(c['titulo'])}</b> — {paginas.e(c['criado_em'])}</li>" for c in db.comunicados(conn, eid))
+                return self._enviar(paginas.pagina_simples(ctx, "Calendário", "calendario", f"<h3>Proximos eventos</h3><ul style='margin:10px 0 18px 20px;line-height:1.9'>{itens or '<li>Nenhum evento.</li>'}</ul><h3>Comunicados recentes</h3><ul style='margin:10px 0 0 20px;line-height:1.9'>{coms or '<li>Nenhum.</li>'}</ul>"))
+
+            if rota == "planejamento":
+                itens = "".join(f"<li><b>{paginas.e(t['nome'])}</b> — plano da semana (em breve: editor de planos por turma)</li>" for t in db.turmas_da_escola(conn, eid, pid))
+                return self._enviar(paginas.pagina_simples(ctx, "Planejamento", "planejamento", f"<ul style='margin-left:20px;line-height:2'>{itens or '<li>Nenhuma turma.</li>'}</ul>"))
+
+            if rota == "batepapo":
+                return self._enviar(paginas.pagina_simples(ctx, "Bate-Papo", "batepapo", "<p>Proxima etapa: chat em tempo real entre professores e gestao desta escola (mesma base, filtrado por escola_id).</p>"))
+
+            if rota == "tutorial":
+                return self._enviar(paginas.pagina_simples(ctx, "Tutorial", "tutorial", "<ol style='margin-left:22px;line-height:2'><li>Escolha sua escola no login (ou use o endereco dela).</li><li>Em <b>Diario de Classe</b>, lance frequencia e notas.</li><li>Publique em <b>Comunicados</b> — so esta escola ve.</li><li>Para trazer alunos do EduGestao, use <b>Importar do EduGestao</b>.</li></ol>"))
+
+            if rota == "escolas":
+                return self._enviar(paginas.pagina_escolas(ctx, db.escolas(conn)))
+
+            if rota == "importar":
+                return self._enviar(paginas.pagina_importar(ctx))
+
+            if rota == "perfil":
+                return self._enviar(paginas.pagina_perfil(ctx))
+
+            return self._enviar("Pagina nao encontrada.", status=404)
+        finally:
+            conn.close()
+
+    def _api(self, conn, rota, query):
+        sessao = self._sessao(conn)
+        if rota == "api/status":
+            return self._enviar(json.dumps({"ok": True, "escolas": [
+                {"slug": x["slug"], "nome": x["nome"], "municipio": x["municipio"],
+                 "turmas": x["turmas"], "alunos": x["alunos"]} for x in db.escolas(conn)]}, ensure_ascii=False), "application/json")
+        if not sessao:
+            return self._enviar(json.dumps({"erro": "nao autenticado"}), "application/json", status=401)
+        eid = sessao["escola_id"]
+        if rota == "api/turmas":
+            pid = self._professor_id(sessao)
+            lista = [{"id": t["id"], "nome": t["nome"], "serie": t["serie"], "turno": t["turno"],
+                      "alunos": len(db.alunos_da_turma(conn, eid, t["id"]))}
+                     for t in db.turmas_da_escola(conn, eid, pid)]
+            return self._enviar(json.dumps({"escola_id": eid, "turmas": lista}, ensure_ascii=False), "application/json")
+        return self._enviar(json.dumps({"erro": "rota nao encontrada"}), "application/json", status=404)
+
+    def do_POST(self):
+        conn = db.conectar()
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            partes = [p for p in parsed.path.split("/") if p]
+            prefixo = ""
+            if len(partes) >= 2 and partes[0] == "e" and db.escola_por_slug(conn, partes[1]):
+                prefixo = f"/e/{partes[1]}"
+                partes = partes[2:]
+            rota = "/".join(partes)
+            form = self._form()
+
+            if rota == "login":
+                cpf = re.sub(r"\D", "", form.get("cpf", ""))
+                senha = form.get("senha", "")
+                slug = form.get("escola_slug", "")
+                escola = db.escola_por_slug(conn, slug)
+                u = conn.execute("SELECT * FROM usuarios WHERE cpf=?", (cpf,)).fetchone()
+                erro = "CPF, senha ou escola invalidos."
+                if escola and u and db.verificar_senha(senha, u["senha_hash"], u["salt"]):
+                    if u["escola_id"] is None or u["escola_id"] == escola["id"]:
+                        token = secrets.token_urlsafe(32)
+                        csrf = secrets.token_urlsafe(16)
+                        conn.execute("INSERT INTO sessoes (token, csrf, usuario_id, escola_id) VALUES (?,?,?,?)",
+                                     (token, csrf, u["id"], escola["id"]))
+                        conn.commit()
+                        destino = (prefixo + "/dashboard") if prefixo else "/dashboard"
+                        return self._redirect(destino, [
+                            f"sessao={token}; Path=/; HttpOnly; SameSite=Lax",
+                            f"escola={escola['slug']}; Path=/; HttpOnly; SameSite=Lax"])
+                return self._redirect((prefixo + "/login") if prefixo else "/login?erro=" + urllib.parse.quote(erro))
+
+            sessao = self._sessao(conn)
+            if not sessao:
+                return self._redirect("/login")
+            if not secrets.compare_digest(form.get("csrf", ""), sessao["csrf"]):
+                return self._enviar("Token invalido. Volte e tente de novo.", status=400)
+            eid = sessao["escola_id"]
+
+            if rota == "diario/salvar":
+                turma_id = int(form.get("turma_id") or 0)
+                data = form.get("data") or date.today().isoformat()
+                if db.turma(conn, eid, turma_id):
+                    db.salvar_diario(conn, eid, turma_id, data, form)
+                return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data}&msg=" + urllib.parse.quote("Diário salvo nesta escola."))
+
+            if rota == "comunicados":
+                conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
+                             (eid, form.get("titulo", ""), form.get("corpo", ""), sessao["uid"]))
+                conn.commit()
+                return self._redirect(f"{prefixo}/comunicados?msg=" + urllib.parse.quote("Comunicado publicado."))
+
+            if rota == "importar":
+                res = db.importar_alunos_csv(conn, eid, form.get("csv", ""))
+                # Mostra o resultado na propria pagina: regrava via query simples nao comporta dict,
+                # entao renderiza direto.
+                escola = conn.execute("SELECT * FROM escolas WHERE id=?", (eid,)).fetchone()
+                ctx = self._ctx(conn, sessao, escola, prefixo)
+                return self._enviar(paginas.pagina_importar(ctx, res))
+
+            return self._enviar("Rota nao encontrada.", status=404)
+        finally:
+            conn.close()
+
+    def log_message(self, fmt, *args):
+        pass  # silencioso
+
+
+if __name__ == "__main__":
+    db.init_db()
+    porta = int(os.environ.get("PORT", "8000"))
+    print(f"Professor Online multi-escola em http://0.0.0.0:{porta}")
+    print("Escolas: /e/pedro-martins-filho/ e /e/escola-exemplo/ (ou subdominios em producao)")
+    ThreadingHTTPServer(("0.0.0.0", porta), Handler).serve_forever()
