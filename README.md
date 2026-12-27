@@ -40,28 +40,48 @@ pra entrar por `/login` escolhendo a escola).
 
 ### Usuários de demonstração (trocar antes de produção!)
 
-| Escola | CPF | Senha |
-|---|---|---|
-| U I Pedro Martins Filho | `11111111111` | `prof123` |
-| Centro Educacional Exemplo | `22222222222` | `prof123` |
-| Gestor da rede | `00000000000` | `admin123` |
+| Escola | Usuário **fictício** | CPF | Senha |
+|---|---|---|---|
+| U I Pedro Martins Filho | Maria José da Silva (professora) | `11111111111` | `prof123` |
+| Centro Educacional Exemplo | Carlos Eduardo Pereira (professor) | `22222222222` | `prof123` |
+| Gestor da rede | Ana Paula Ribeiro | `00000000000` | `admin123` |
+
+A tela de login é fictícia (selo "ambiente fictício de demonstração") e tem
+botões de acesso rápido: um clique entra com cada perfil demo. Alunos, notas,
+faltas e planos gerados automaticamente também são fictícios.
 
 ## O que já funciona
 
-- Login por CPF + senha (hash com PBKDF2), sessão com token + CSRF.
-- Dashboard igual ao conceito do print (escola ativa, estatísticas,
-  acesso rápido, minhas turmas) — números reais e **só da escola logada**.
-- Turmas e alunos (detalhe por turma).
-- Diário de classe: frequência + notas por aluno/data, salvos no banco.
+- Login fictício por CPF + senha (hash com PBKDF2), sessão com token + CSRF,
+  com botões de acesso rápido para os perfis demo.
+- **Dashboard completo**: escola ativa, estatísticas (turmas/alunos/aulas hoje/
+  pendentes), média geral e frequência geral, caixa "Conferir antes do
+  relatório" (alunos <75% de frequência, sem notas, abaixo da média, planos em
+  rascunho), desempenho por turma, alunos com mais faltas, próximos planos e
+  avaliações, comunicados recentes e acesso rápido.
+- Turmas e alunos (detalhe por turma, com link para o boletim do aluno).
+- **Diário de classe / faltas**: chamada por dia (presente/falta/falta
+  justificada — justificada continua contando nos 75%), nota rápida do dia,
+  faltas acumuladas e resumo dos mais faltosos da turma.
+- **Notas**: criar avaliação (turma, disciplina, tipo, bimestre, data) e lançar
+  nota 0–10 por aluno, com média e pendentes calculados.
+- **Boletim**: por aluno — média geral e por disciplina, faltas (e justificadas),
+  % de frequência e situação; detalhe do aluno com todas as notas e faltas.
+  Regra **fictícia** de demonstração, ajustável em `db.py`: média ≥ 6,0
+  aprovado · 4,0–5,9 recuperação · frequência < 75% = risco por faltas.
+- **Planos de aula (BNCC)**: CRUD completo por turma/disciplina com unidade
+  temática, objeto de conhecimento, habilidade BNCC, objetivo observável,
+  conteúdo, metodologia, recursos, atividade avaliativa, adaptações,
+  referências e status (rascunho/em revisão/aprovado), com filtros.
 - Comunicados: publicar e listar (isolado por escola).
-- Avaliações, calendário, planejamento (listas a partir dos dados reais).
+- Avaliações e calendário a partir dos dados lançados.
 - **Importar alunos por CSV** (`nome;matricula;turma`) para a escola logada —
   turma nova é criada automaticamente; funciona como ponte com os dados
   exportados do EduGestão.
 - Página "Escolas conectadas" mostrando as escolas da rede e seus totais.
-- API JSON mínima: `GET /api/status` (público) e `GET /api/turmas`
-  (autenticado, já filtrada pela escola da sessão) — base para um segundo
-  site/front-end consumir o mesmo backend.
+- API JSON mínima: `GET /api/status` (público), `GET /api/turmas` e
+  `GET /api/boletim?turma_id=N` (autenticados, já filtrados pela escola da
+  sessão) — base para um segundo site/front-end consumir o mesmo backend.
 
 ## Em produção (quando sair do demo)
 

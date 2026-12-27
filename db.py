@@ -12,6 +12,7 @@ import io
 import os
 import secrets
 import sqlite3
+from datetime import date, timedelta
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("NAUBERT_DB", os.path.join(BASE, "data", "app.db"))
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS diario_lancamentos (
     turma_id INTEGER NOT NULL,
     data TEXT NOT NULL,
     presente INTEGER NOT NULL DEFAULT 1,
+    justificada INTEGER NOT NULL DEFAULT 0,
     nota REAL,
     UNIQUE(aluno_id, data)
 );
@@ -64,8 +66,42 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
     turma_id INTEGER,
     titulo TEXT NOT NULL,
     tipo TEXT NOT NULL DEFAULT 'Prova',
+    disciplina TEXT NOT NULL DEFAULT 'Matemática',
+    bimestre TEXT NOT NULL DEFAULT '1º Bimestre',
+    descricao TEXT NOT NULL DEFAULT '',
     data TEXT,
     pendentes_correcao INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS notas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    avaliacao_id INTEGER NOT NULL REFERENCES avaliacoes(id),
+    aluno_id INTEGER NOT NULL,
+    turma_id INTEGER NOT NULL,
+    nota REAL NOT NULL,
+    UNIQUE(avaliacao_id, aluno_id)
+);
+CREATE TABLE IF NOT EXISTS planos_aula (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    turma_id INTEGER NOT NULL,
+    professor_id INTEGER,
+    disciplina TEXT NOT NULL DEFAULT '',
+    duracao TEXT NOT NULL DEFAULT '2 aulas de 50 min',
+    data_aula TEXT NOT NULL DEFAULT '',
+    unidade_tematica TEXT NOT NULL DEFAULT '',
+    objeto_conhecimento TEXT NOT NULL DEFAULT '',
+    habilidade_bncc TEXT NOT NULL DEFAULT '',
+    objetivo TEXT NOT NULL DEFAULT '',
+    conteudo TEXT NOT NULL DEFAULT '',
+    metodologia TEXT NOT NULL DEFAULT '',
+    recursos TEXT NOT NULL DEFAULT '',
+    atividade_avaliativa TEXT NOT NULL DEFAULT '',
+    adaptacoes TEXT NOT NULL DEFAULT '',
+    referencia TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Rascunho',
+    criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    atualizado_em TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS comunicados (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,6 +140,142 @@ def verificar_senha(senha, hash_guardado, salt):
     return secrets.compare_digest(calculado, hash_guardado)
 
 
+DISCIPLINAS = ["Língua Portuguesa", "Matemática", "Ciências", "História", "Geografia",
+               "Arte", "Educação Física", "Inglês", "Ensino Religioso"]
+BIMESTRES = ["1º Bimestre", "2º Bimestre", "3º Bimestre", "4º Bimestre"]
+STATUS_PLANO = ["Rascunho", "Em revisão", "Aprovado"]
+# Regra escolar FICTÍCIA/de demonstração (ajustável à norma da rede):
+MEDIA_APROVACAO = 6.0
+MEDIA_RECUPERACAO_MIN = 4.0
+FREQUENCIA_MINIMA = 75.0
+
+NOMES_FICTICIOS = {
+    "11111111111": "Maria José da Silva",
+    "22222222222": "Carlos Eduardo Pereira",
+    "00000000000": "Ana Paula Ribeiro",
+}
+
+
+def _migrar(conn):
+    """Adiciona colunas/tabelas novas a bancos criados nas versoes anteriores."""
+    conn.executescript(SCHEMA)
+    extras = {
+        "diario_lancamentos": [("justificada", "INTEGER NOT NULL DEFAULT 0")],
+        "avaliacoes": [("disciplina", "TEXT NOT NULL DEFAULT 'Matemática'"),
+                       ("bimestre", "TEXT NOT NULL DEFAULT '1º Bimestre'"),
+                       ("descricao", "TEXT NOT NULL DEFAULT ''")],
+    }
+    for tabela, colunas in extras.items():
+        atuais = {r[1] for r in conn.execute(f"PRAGMA table_info({tabela})")}
+        for nome, definicao in colunas:
+            if nome not in atuais:
+                conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {nome} {definicao}")
+
+
+def _nomes_ficticios(conn):
+    for cpf, nome in NOMES_FICTICIOS.items():
+        conn.execute("UPDATE usuarios SET nome=? WHERE cpf=?", (nome, cpf))
+
+
+def _bimestre_atual():
+    return BIMESTRES[(date.today().month - 1) // 3]
+
+
+def _dias_letivos_passados(qtd):
+    dias, d = [], date.today()
+    while len(dias) < qtd:
+        if d.weekday() < 5:
+            dias.append(d.isoformat())
+        d -= timedelta(days=1)
+    return sorted(dias)
+
+
+def _seed_extras(conn):
+    """Dados ficticios de demonstracao, criados uma vez (tabelas vazias).
+
+    So roda sobre o banco demo: planos BNCC de exemplo, notas ficticias,
+    frequencias dos ultimos dias letivos e avaliacoes futuras.
+    """
+    _nomes_ficticios(conn)
+    hoje = date.today()
+    # --- avaliacoes futuras (garante ao menos 3 por escola) ---
+    futuras = [
+        ("Prova de Língua Portuguesa - Leitura", "Prova", "Língua Portuguesa", 7),
+        ("Atividade de Ciências - Seres vivos", "Trabalho", "Ciências", 10),
+        ("Prova de Matemática - Números", "Prova", "Matemática", 14),
+    ]
+    for esc in conn.execute("SELECT id FROM escolas").fetchall():
+        if conn.execute("SELECT COUNT(*) FROM avaliacoes WHERE escola_id=?", (esc["id"],)).fetchone()[0] < 3:
+            t = conn.execute("SELECT id FROM turmas WHERE escola_id=? ORDER BY id LIMIT 1", (esc["id"],)).fetchone()
+            if t:
+                for titulo, tipo, disc, dias in futuras:
+                    conn.execute(
+                        "INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, disciplina, bimestre, data, pendentes_correcao) VALUES (?,?,?,?,?,?,?,0)",
+                        (esc["id"], t["id"], titulo, tipo, disc, _bimestre_atual(), (hoje + timedelta(days=dias)).isoformat()))
+    # --- planos de aula BNCC de exemplo (1 por turma, 3 exemplos na 1a turma) ---
+    if conn.execute("SELECT COUNT(*) FROM planos_aula").fetchone()[0] == 0:
+        exemplos = [
+            ("Matemática", "Números", "Contagem de coleções de objetos até 30 unidades",
+             "EF01MA02 — Contar de maneira exata ou aproximada, utilizando diferentes estratégias.",
+             "Contar coleções até 30 usando estratégias próprias (agrupamento, correspondência e registro).",
+             "Contagem e registro de quantidades até 30.",
+             "Início: coleções de tampinhas misturadas. Desenvolvimento: contagem em duplas com agrupamentos de 5 e 10. Fechamento: registro no caderno e conferência coletiva.",
+             "Tampinhas, palitos, cartões numerados e caderno.",
+             "Ficha individual de contagem: contou corretamente e usou estratégia de agrupamento?", "Valores redondos e apoio visual para quem precisar.", -2, "Aprovado"),
+            ("Língua Portuguesa", "Práticas de leitura", "Leitura de palavras e frases em textos conhecidos",
+             "EF01LP02 — Escrever, espontaneamente ou ditando, palavras e frases de forma alfabética.",
+             "Ler e escrever palavras relacionadas ao nome e a objetos da sala.",
+             "Escrita do próprio nome e de palavras do cotidiano.",
+             "Início: leitura coletiva do alfabeto móvel. Desenvolvimento: formação de palavras em duplas. Fechamento: escrita no caderno.",
+             "Alfabeto móvel, fichas de palavras e caderno.",
+             "Observação da escrita e correção coletiva.", "Letras móveis ampliadas e leitura compartilhada.", 1, "Em revisão"),
+            ("Ciências", "Vida e evolução", "Características dos seres vivos",
+             "EF01CI04 — Comparar características físicas entre os colegas, reconhecendo a diversidade.",
+             "Identificar características comuns e diferentes entre seres vivos.",
+             "Seres vivos e não vivos do ambiente escolar.",
+             "Início: passeio pelo pátio. Desenvolvimento: classificação com desenhos. Fechamento: roda de conversa.",
+             "Pranchetas, lápis de cor e lupas.",
+             "Desenho com legenda e participação na roda.", "Imagens grandes e mediação em duplas.", 3, "Rascunho"),
+        ]
+        for t in conn.execute("SELECT * FROM turmas ORDER BY id").fetchall():
+            for i, ex in enumerate(exemplos):
+                disc, unid, obj, hab, objetivo, conteudo, metodo, rec, aval, adapt, desloc, status = ex
+                if i > 0 and t["serie"] and "1º" not in t["serie"]:
+                    continue
+                conn.execute(
+                    """INSERT INTO planos_aula (escola_id, turma_id, professor_id, disciplina, data_aula, unidade_tematica,
+                       objeto_conhecimento, habilidade_bncc, objetivo, conteudo, metodologia, recursos, atividade_avaliativa, adaptacoes, status)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (t["escola_id"], t["id"], t["professor_id"], disc, (hoje + timedelta(days=desloc)).isoformat(),
+                     unid, obj, hab, objetivo, conteudo, metodo, rec, aval, adapt, status))
+    # --- frequencia ficticia dos ultimos dias letivos ---
+    if conn.execute("SELECT COUNT(*) FROM diario_lancamentos").fetchone()[0] == 0:
+        for aluno in conn.execute("SELECT * FROM alunos").fetchall():
+            for dia in _dias_letivos_passados(10):
+                h = int(hashlib.md5(f"{aluno['id']}-{dia}".encode()).hexdigest(), 16)
+                faltou = (h % 10 == 0)
+                conn.execute(
+                    "INSERT OR IGNORE INTO diario_lancamentos (escola_id, aluno_id, turma_id, data, presente, justificada) VALUES (?,?,?,?,?,?)",
+                    (aluno["escola_id"], aluno["id"], aluno["turma_id"], dia, 0 if faltou else 1, 1 if faltou and h % 3 == 0 else 0))
+    # --- notas ficticias nas avaliacoes ja lancadas ---
+    if conn.execute("SELECT COUNT(*) FROM notas").fetchone()[0] == 0:
+        for av in conn.execute("SELECT * FROM avaliacoes WHERE turma_id IS NOT NULL").fetchall():
+            alunos = conn.execute("SELECT * FROM alunos WHERE turma_id=? AND escola_id=? ORDER BY id",
+                                  (av["turma_id"], av["escola_id"])).fetchall()
+            inseridas = 0
+            for idx, aluno in enumerate(alunos):
+                if (idx + av["id"]) % 7 == 6:
+                    continue  # alguns alunos sem nota (aparece como pendente/alerta)
+                h = int(hashlib.md5(f"nota-{av['id']}-{aluno['id']}".encode()).hexdigest(), 16)
+                nota = round(4.0 + (h % 61) / 10.0, 1)
+                conn.execute("INSERT OR IGNORE INTO notas (escola_id, avaliacao_id, aluno_id, turma_id, nota) VALUES (?,?,?,?,?)",
+                             (av["escola_id"], av["id"], aluno["id"], av["turma_id"], nota))
+                inseridas += 1
+            conn.execute("UPDATE avaliacoes SET pendentes_correcao=? WHERE id=?",
+                         (len(alunos) - inseridas, av["id"]))
+    conn.commit()
+
+
 def _usuario(conn, nome, cpf, senha, papel, escola_id):
     h, salt = hash_senha(senha)
     cur = conn.execute(
@@ -115,8 +287,9 @@ def _usuario(conn, nome, cpf, senha, papel, escola_id):
 
 def init_db():
     conn = conectar()
-    conn.executescript(SCHEMA)
+    _migrar(conn)
     if conn.execute("SELECT COUNT(*) FROM escolas").fetchone()[0]:
+        _seed_extras(conn)  # banco demo existente: aplica migracao + dados ficticios novos
         conn.close()
         return
     # --- Rede municipal: as duas escolas vivem no MESMO sistema/banco ---
@@ -129,10 +302,10 @@ def init_db():
         ("escola-exemplo", "CENTRO EDUCACIONAL EXEMPLO"),
     ).lastrowid
 
-    prof_a = _usuario(conn, "Professor Demonstracao A", "11111111111", "prof123", "professor", ea)
-    prof_b = _usuario(conn, "Professor Demonstracao B", "22222222222", "prof123", "professor", eb)
+    prof_a = _usuario(conn, NOMES_FICTICIOS["11111111111"], "11111111111", "prof123", "professor", ea)
+    prof_b = _usuario(conn, NOMES_FICTICIOS["22222222222"], "22222222222", "prof123", "professor", eb)
     # Gestor da rede (municipio): escola_id nulo = enxerga qualquer escola da rede
-    _usuario(conn, "Gestor da Rede (demo)", "00000000000", "admin123", "gestor", None)
+    _usuario(conn, NOMES_FICTICIOS["00000000000"], "00000000000", "admin123", "gestor", None)
 
     t_a = conn.execute(
         "INSERT INTO turmas (escola_id, nome, serie, turno, professor_id, regente) VALUES (?,?,?,?,?,1)",
@@ -156,15 +329,18 @@ def init_db():
         conn.execute("INSERT INTO alunos (escola_id, turma_id, nome, matricula) VALUES (?,?,?,?)",
                      (eb, t_b, n, f"2026B{i:03d}"))
 
-    conn.execute("INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, pendentes_correcao) VALUES (?,?,?,?,?)",
-                 (ea, t_a, "Prova de Matematica - Unidade I", "Prova", 5))
-    conn.execute("INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, pendentes_correcao) VALUES (?,?,?,?,?)",
-                 (eb, t_b, "Trabalho de Historia", "Trabalho", 2))
+    conn.execute("INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, disciplina, bimestre, data, pendentes_correcao) VALUES (?,?,?,?,?,?,?,?)",
+                 (ea, t_a, "Prova de Matematica - Unidade I", "Prova", "Matemática", _bimestre_atual(),
+                  (date.today() - timedelta(days=3)).isoformat(), 5))
+    conn.execute("INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, disciplina, bimestre, data, pendentes_correcao) VALUES (?,?,?,?,?,?,?,?)",
+                 (eb, t_b, "Trabalho de Historia", "Trabalho", "História", _bimestre_atual(),
+                  (date.today() - timedelta(days=2)).isoformat(), 2))
     conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
                  (ea, "Bem-vindos ao ano letivo", "Comunicado da escola Pedro Martins Filho.", prof_a))
     conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
                  (eb, "Reuniao pedagogica", "Comunicado exclusivo do Centro Educacional Exemplo.", prof_b))
     conn.commit()
+    _seed_extras(conn)  # planos, frequencias e notas ficticias de demonstracao
     conn.close()
 
 
@@ -240,20 +416,248 @@ def lancamentos(conn, escola_id, turma_id, data):
 
 
 def salvar_diario(conn, escola_id, turma_id, data, form):
-    """form: dict com presente_<id>='on' / nota_<id>."""
+    """form: presente_<id> / justificada_<id> / nota_<id> (nota rapida do dia).
+
+    Falta justificada continua contando como falta no percentual (75% e sobre
+    o total de dias/aulas); a marca so registra o motivo para acompanhamento.
+    """
     for aluno in alunos_da_turma(conn, escola_id, turma_id):
         presente = 1 if form.get(f"presente_{aluno['id']}") else 0
+        justificada = 1 if (not presente and form.get(f"justificada_{aluno['id']}")) else 0
         nota_raw = (form.get(f"nota_{aluno['id']}") or "").replace(",", ".")
         try:
             nota = float(nota_raw) if nota_raw not in ("", None) else None
         except ValueError:
             nota = None
         conn.execute(
-            """INSERT INTO diario_lancamentos (escola_id, aluno_id, turma_id, data, presente, nota)
-               VALUES (?,?,?,?,?,?)
-               ON CONFLICT(aluno_id, data) DO UPDATE SET presente=excluded.presente, nota=excluded.nota""",
-            (escola_id, aluno["id"], turma_id, data, presente, nota),
+            """INSERT INTO diario_lancamentos (escola_id, aluno_id, turma_id, data, presente, justificada, nota)
+               VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(aluno_id, data) DO UPDATE SET presente=excluded.presente, justificada=excluded.justificada, nota=excluded.nota""",
+            (escola_id, aluno["id"], turma_id, data, presente, justificada, nota),
         )
+    conn.commit()
+
+
+# ------------------------- notas, boletim e faltas -------------------------
+def situacao(media, frequencia_pct):
+    if frequencia_pct is not None and frequencia_pct < FREQUENCIA_MINIMA:
+        return "Risco por faltas"
+    if media is None:
+        return "Sem notas"
+    if media >= MEDIA_APROVACAO:
+        return "Aprovado"
+    if media >= MEDIA_RECUPERACAO_MIN:
+        return "Recuperação"
+    return "Abaixo da média"
+
+
+def avaliacao_por_id(conn, escola_id, avaliacao_id):
+    return conn.execute("SELECT * FROM avaliacoes WHERE id=? AND escola_id=?",
+                        (avaliacao_id, escola_id)).fetchone()
+
+
+def avaliacoes_detalhadas(conn, escola_id, professor_id=None):
+    sql = """SELECT a.*, t.nome turma_nome,
+             (SELECT COUNT(*) FROM notas n WHERE n.avaliacao_id=a.id) lancadas,
+             (SELECT COUNT(*) FROM alunos al WHERE al.turma_id=a.turma_id AND al.escola_id=a.escola_id) total_alunos,
+             (SELECT AVG(nota) FROM notas n WHERE n.avaliacao_id=a.id) media
+             FROM avaliacoes a LEFT JOIN turmas t ON t.id=a.turma_id
+             WHERE a.escola_id=?"""
+    params = [escola_id]
+    if professor_id:
+        sql += " AND t.professor_id=?"
+        params.append(professor_id)
+    sql += " ORDER BY COALESCE(a.data,'9999') DESC, a.id DESC"
+    return conn.execute(sql, params).fetchall()
+
+
+def criar_avaliacao(conn, escola_id, form):
+    turma_row = turma(conn, escola_id, int(form.get("turma_id") or 0))
+    if not turma_row:
+        return None
+    total = len(alunos_da_turma(conn, escola_id, turma_row["id"]))
+    cur = conn.execute(
+        """INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, disciplina, bimestre, descricao, data, pendentes_correcao)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
+        (escola_id, turma_row["id"], form.get("titulo", "").strip() or "Avaliação sem título",
+         form.get("tipo") or "Prova", form.get("disciplina") or "Matemática",
+         form.get("bimestre") or _bimestre_atual(), form.get("descricao", ""),
+         form.get("data") or None, total))
+    conn.commit()
+    return cur.lastrowid
+
+
+def notas_da_avaliacao(conn, escola_id, avaliacao_id):
+    rows = conn.execute("SELECT * FROM notas WHERE escola_id=? AND avaliacao_id=?",
+                        (escola_id, avaliacao_id)).fetchall()
+    return {r["aluno_id"]: r["nota"] for r in rows}
+
+
+def salvar_notas(conn, escola_id, avaliacao_id, form):
+    av = avaliacao_por_id(conn, escola_id, avaliacao_id)
+    if not av or not av["turma_id"]:
+        return {"salvas": 0, "ignoradas": 0}
+    salvas = ignoradas = 0
+    for aluno in alunos_da_turma(conn, escola_id, av["turma_id"]):
+        bruto = (form.get(f"nota_{aluno['id']}") or "").replace(",", ".").strip()
+        if bruto == "":
+            continue
+        try:
+            nota = float(bruto)
+        except ValueError:
+            ignoradas += 1
+            continue
+        if nota < 0 or nota > 10:
+            ignoradas += 1
+            continue
+        conn.execute(
+            """INSERT INTO notas (escola_id, avaliacao_id, aluno_id, turma_id, nota) VALUES (?,?,?,?,?)
+               ON CONFLICT(avaliacao_id, aluno_id) DO UPDATE SET nota=excluded.nota""",
+            (escola_id, avaliacao_id, aluno["id"], av["turma_id"], nota))
+        salvas += 1
+    total = len(alunos_da_turma(conn, escola_id, av["turma_id"]))
+    lancadas = conn.execute("SELECT COUNT(*) FROM notas WHERE avaliacao_id=?", (avaliacao_id,)).fetchone()[0]
+    conn.execute("UPDATE avaliacoes SET pendentes_correcao=? WHERE id=?", (total - lancadas, avaliacao_id))
+    conn.commit()
+    return {"salvas": salvas, "ignoradas": ignoradas}
+
+
+def _resumo_aluno(conn, aluno):
+    lanc = conn.execute("SELECT * FROM diario_lancamentos WHERE aluno_id=? AND escola_id=?",
+                        (aluno["id"], aluno["escola_id"])).fetchall()
+    registros = len(lanc)
+    faltas = sum(1 for l in lanc if not l["presente"])
+    justif = sum(1 for l in lanc if not l["presente"] and l["justificada"])
+    freq = ((registros - faltas) / registros * 100) if registros else None
+    notas = conn.execute(
+        """SELECT n.nota, a.disciplina FROM notas n JOIN avaliacoes a ON a.id=n.avaliacao_id
+           WHERE n.aluno_id=? AND n.escola_id=?""", (aluno["id"], aluno["escola_id"])).fetchall()
+    media = (sum(n["nota"] for n in notas) / len(notas)) if notas else None
+    por_disc = {}
+    for n in notas:
+        por_disc.setdefault(n["disciplina"] or "Geral", []).append(n["nota"])
+    por_disc = {d: round(sum(v) / len(v), 1) for d, v in por_disc.items()}
+    return {"aluno": aluno, "registros": registros, "faltas": faltas, "justificadas": justif,
+            "frequencia": freq, "media": media, "por_disciplina": por_disc, "num_notas": len(notas),
+            "situacao": situacao(media, freq)}
+
+
+def boletim_turma(conn, escola_id, turma_id):
+    return [_resumo_aluno(conn, a) for a in alunos_da_turma(conn, escola_id, turma_id)]
+
+
+def aluno_detalhe(conn, escola_id, aluno_id):
+    aluno = conn.execute("SELECT * FROM alunos WHERE id=? AND escola_id=?", (aluno_id, escola_id)).fetchone()
+    if not aluno:
+        return None
+    notas = conn.execute(
+        """SELECT n.nota, a.titulo, a.tipo, a.disciplina, a.bimestre, a.data FROM notas n
+           JOIN avaliacoes a ON a.id=n.avaliacao_id WHERE n.aluno_id=? AND n.escola_id=?
+           ORDER BY COALESCE(a.data,''), a.id""", (aluno_id, escola_id)).fetchall()
+    faltas = conn.execute(
+        "SELECT data, justificada FROM diario_lancamentos WHERE aluno_id=? AND presente=0 ORDER BY data DESC",
+        (aluno_id,)).fetchall()
+    return {"resumo": _resumo_aluno(conn, aluno), "notas": notas, "faltas": faltas,
+            "turma": turma(conn, escola_id, aluno["turma_id"])}
+
+
+def estatisticas_dashboard(conn, escola_id, professor_id=None):
+    turmas = turmas_da_escola(conn, escola_id, professor_id)
+    hoje = date.today().isoformat()
+    semana_fim = (date.today() + timedelta(days=7)).isoformat()
+    por_turma, boletins = [], []
+    for t in turmas:
+        bol = boletim_turma(conn, escola_id, t["id"])
+        boletins += bol
+        medias = [b["media"] for b in bol if b["media"] is not None]
+        freqs = [b["frequencia"] for b in bol if b["frequencia"] is not None]
+        planos = conn.execute(
+            "SELECT COUNT(*) FROM planos_aula WHERE escola_id=? AND turma_id=? AND data_aula BETWEEN ? AND ?",
+            (escola_id, t["id"], hoje, semana_fim)).fetchone()[0]
+        por_turma.append({"turma": t, "alunos": len(bol),
+                          "media": round(sum(medias) / len(medias), 1) if medias else None,
+                          "frequencia": round(sum(freqs) / len(freqs), 1) if freqs else None,
+                          "faltas": sum(b["faltas"] for b in bol), "planos_semana": planos})
+    medias = [b["media"] for b in boletins if b["media"] is not None]
+    freqs = [b["frequencia"] for b in boletins if b["frequencia"] is not None]
+    return {
+        "media_geral": round(sum(medias) / len(medias), 1) if medias else None,
+        "frequencia_geral": round(sum(freqs) / len(freqs), 1) if freqs else None,
+        "faltas_hoje": conn.execute(
+            "SELECT COUNT(*) FROM diario_lancamentos WHERE escola_id=? AND data=? AND presente=0",
+            (escola_id, hoje)).fetchone()[0],
+        "sem_notas": sum(1 for b in boletins if b["num_notas"] == 0),
+        "em_risco": sum(1 for b in boletins if b["situacao"] == "Risco por faltas"),
+        "abaixo_media": sum(1 for b in boletins if b["media"] is not None and b["media"] < MEDIA_APROVACAO),
+        "planos_rascunho": conn.execute(
+            "SELECT COUNT(*) FROM planos_aula WHERE escola_id=? AND status='Rascunho'", (escola_id,)).fetchone()[0],
+        "por_turma": por_turma,
+        "top_faltas": sorted(boletins, key=lambda b: b["faltas"], reverse=True)[:5],
+        "proximas_avaliacoes": [a for a in avaliacoes_detalhadas(conn, escola_id, professor_id)
+                                if a["data"] and a["data"] >= hoje][:5],
+        "planos_proximos": listar_planos(conn, escola_id, professor_id, desde=hoje, limite=5),
+        "comunicados_recentes": comunicados(conn, escola_id)[:3],
+    }
+
+
+# ------------------------- planos de aula (BNCC) -------------------------
+CAMPOS_PLANO = ["disciplina", "duracao", "data_aula", "unidade_tematica", "objeto_conhecimento",
+                "habilidade_bncc", "objetivo", "conteudo", "metodologia", "recursos",
+                "atividade_avaliativa", "adaptacoes", "referencia", "status"]
+
+
+def listar_planos(conn, escola_id, professor_id=None, turma_id=None, status=None, desde=None, limite=None):
+    sql = """SELECT p.*, t.nome turma_nome, u.nome professor_nome FROM planos_aula p
+             JOIN turmas t ON t.id=p.turma_id LEFT JOIN usuarios u ON u.id=p.professor_id
+             WHERE p.escola_id=?"""
+    params = [escola_id]
+    if professor_id:
+        sql += " AND t.professor_id=?"
+        params.append(professor_id)
+    if turma_id:
+        sql += " AND p.turma_id=?"
+        params.append(turma_id)
+    if status:
+        sql += " AND p.status=?"
+        params.append(status)
+    if desde:
+        sql += " AND p.data_aula>=?"
+        params.append(desde)
+    sql += " ORDER BY p.data_aula DESC, p.id DESC"
+    if limite:
+        sql += " LIMIT ?"
+        params.append(limite)
+    return conn.execute(sql, params).fetchall()
+
+
+def plano_por_id(conn, escola_id, plano_id):
+    return conn.execute(
+        """SELECT p.*, t.nome turma_nome FROM planos_aula p JOIN turmas t ON t.id=p.turma_id
+           WHERE p.id=? AND p.escola_id=?""", (plano_id, escola_id)).fetchone()
+
+
+def salvar_plano(conn, escola_id, usuario_id, form):
+    turma_row = turma(conn, escola_id, int(form.get("turma_id") or 0))
+    if not turma_row:
+        return None
+    valores = [form.get(c, "") for c in CAMPOS_PLANO]
+    plano_id = form.get("plano_id") or ""
+    if plano_id and plano_por_id(conn, escola_id, int(plano_id)):
+        sets = ", ".join(f"{c}=?" for c in CAMPOS_PLANO)
+        conn.execute(f"UPDATE planos_aula SET turma_id=?, {sets}, atualizado_em=datetime('now','localtime') WHERE id=? AND escola_id=?",
+                     [turma_row["id"], *valores, int(plano_id), escola_id])
+        conn.commit()
+        return int(plano_id)
+    cur = conn.execute(
+        f"""INSERT INTO planos_aula (escola_id, turma_id, professor_id, {', '.join(CAMPOS_PLANO)})
+            VALUES ({', '.join('?' * (3 + len(CAMPOS_PLANO)))})""",
+        [escola_id, turma_row["id"], usuario_id, *valores])
+    conn.commit()
+    return cur.lastrowid
+
+
+def excluir_plano(conn, escola_id, plano_id):
+    conn.execute("DELETE FROM planos_aula WHERE id=? AND escola_id=?", (plano_id, escola_id))
     conn.commit()
 
 

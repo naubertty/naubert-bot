@@ -133,7 +133,8 @@ class Handler(BaseHTTPRequestHandler):
                 resumo = db.resumo_escola(conn, eid, pid)
                 turmas = db.turmas_da_escola(conn, eid, pid)
                 total_escola = len(db.turmas_da_escola(conn, eid))
-                return self._enviar(paginas.pagina_dashboard(ctx, resumo, turmas, total_escola))
+                stats = db.estatisticas_dashboard(conn, eid, pid)
+                return self._enviar(paginas.pagina_dashboard(ctx, resumo, turmas, total_escola, stats))
 
             if rota == "turmas":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -157,29 +158,80 @@ class Handler(BaseHTTPRequestHandler):
                     tsel = turmas[0]
                 alunos = db.alunos_da_turma(conn, eid, tsel["id"]) if tsel else []
                 lanc = db.lancamentos(conn, eid, tsel["id"], data) if tsel else {}
-                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", "")))
+                faltas_acum, resumo_faltas = {}, []
+                if tsel:
+                    bol = db.boletim_turma(conn, eid, tsel["id"])
+                    faltas_acum = {b["aluno"]["id"]: b["faltas"] for b in bol}
+                    resumo_faltas = sorted(bol, key=lambda b: b["faltas"], reverse=True)[:5]
+                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", ""), faltas_acum, resumo_faltas))
 
             if rota == "comunicados":
                 return self._enviar(paginas.pagina_comunicados(ctx, db.comunicados(conn, eid), query.get("msg", "")))
 
+            if rota == "notas":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                lista = db.avaliacoes_detalhadas(conn, eid, pid)
+                sel = None
+                if query.get("avaliacao_id"):
+                    sel = db.avaliacao_por_id(conn, eid, int(query["avaliacao_id"]))
+                    if sel and pid:
+                        trow = db.turma(conn, eid, sel["turma_id"] or 0)
+                        if trow and trow["professor_id"] != pid:
+                            sel = None
+                if not sel and lista:
+                    # ?turma_id= vindo da turma: abre a avaliacao mais recente da turma
+                    if query.get("turma_id"):
+                        sel = next((a for a in lista if a["turma_id"] == int(query["turma_id"])), lista[0])
+                    else:
+                        sel = lista[0]
+                alunos = db.alunos_da_turma(conn, eid, sel["turma_id"]) if sel and sel["turma_id"] else []
+                notas_map = db.notas_da_avaliacao(conn, eid, sel["id"]) if sel else {}
+                return self._enviar(paginas.pagina_notas(ctx, turmas, lista, sel, alunos, notas_map, db.DISCIPLINAS, db.BIMESTRES, query.get("msg", "")))
+
+            if rota == "boletim":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                tsel = db.turma(conn, eid, int(query["turma_id"])) if query.get("turma_id") else (turmas[0] if turmas else None)
+                linhas = db.boletim_turma(conn, eid, tsel["id"]) if tsel else []
+                return self._enviar(paginas.pagina_boletim(ctx, turmas, tsel, linhas))
+
+            m = re.fullmatch(r"boletim/aluno/(\d+)", rota)
+            if m:
+                detalhe = db.aluno_detalhe(conn, eid, int(m.group(1)))
+                if not detalhe or (pid and detalhe["turma"] and detalhe["turma"]["professor_id"] != pid):
+                    return self._enviar("Aluno nao encontrado nesta escola.", status=404)
+                return self._enviar(paginas.pagina_aluno_boletim(ctx, detalhe))
+
             if rota == "avaliacoes":
-                linhas = "".join(f"<tr><td><b>{paginas.e(a['titulo'])}</b></td><td>{paginas.e(a['tipo'])}</td><td>{a['pendentes_correcao']}</td></tr>" for a in db.avaliacoes(conn, eid)) or "<tr><td colspan='3'>Nenhuma avaliacao.</td></tr>"
-                return self._enviar(paginas.pagina_simples(ctx, "Avaliações", "avaliacoes", f"<table><tr><th>Titulo</th><th>Tipo</th><th>Pendentes de correcao</th></tr>{linhas}</table>"))
+                lista = db.avaliacoes_detalhadas(conn, eid, pid)
+                pendentes = sum(a["pendentes_correcao"] for a in lista)
+                return self._enviar(paginas.pagina_avaliacoes(ctx, lista, pendentes))
 
             if rota == "calendario":
-                itens = "".join(f"<li><b>{paginas.e(a['titulo'])}</b> — {paginas.e(a['data'] or 'a definir')}</li>" for a in db.avaliacoes(conn, eid))
+                itens = "".join(f"<li><b>{paginas.e(a['titulo'])}</b> ({paginas.e(a['disciplina'])}) — {paginas.e(a['data'] or 'a definir')}</li>" for a in db.avaliacoes_detalhadas(conn, eid, pid) if a["data"])
+                planos_itens = "".join(f"<li><b>{paginas.e(pl['disciplina'])}</b> — {paginas.e(pl['turma_nome'])} ({paginas.e(pl['data_aula'])}) <a href='{prefixo}/planejamento/{pl['id']}'>ver plano</a></li>" for pl in db.listar_planos(conn, eid, pid, desde=hoje))
                 coms = "".join(f"<li><b>{paginas.e(c['titulo'])}</b> — {paginas.e(c['criado_em'])}</li>" for c in db.comunicados(conn, eid))
-                return self._enviar(paginas.pagina_simples(ctx, "Calendário", "calendario", f"<h3>Proximos eventos</h3><ul style='margin:10px 0 18px 20px;line-height:1.9'>{itens or '<li>Nenhum evento.</li>'}</ul><h3>Comunicados recentes</h3><ul style='margin:10px 0 0 20px;line-height:1.9'>{coms or '<li>Nenhum.</li>'}</ul>"))
+                return self._enviar(paginas.pagina_simples(ctx, "Calendário", "calendario", f"<h3>Proximas avaliacoes</h3><ul style='margin:10px 0 18px 20px;line-height:1.9'>{itens or '<li>Nenhuma avaliacao.</li>'}</ul><h3>Planos de aula próximos</h3><ul style='margin:10px 0 18px 20px;line-height:1.9'>{planos_itens or '<li>Nenhum plano.</li>'}</ul><h3>Comunicados recentes</h3><ul style='margin:10px 0 0 20px;line-height:1.9'>{coms or '<li>Nenhum.</li>'}</ul>"))
 
             if rota == "planejamento":
-                itens = "".join(f"<li><b>{paginas.e(t['nome'])}</b> — plano da semana (em breve: editor de planos por turma)</li>" for t in db.turmas_da_escola(conn, eid, pid))
-                return self._enviar(paginas.pagina_simples(ctx, "Planejamento", "planejamento", f"<ul style='margin-left:20px;line-height:2'>{itens or '<li>Nenhuma turma.</li>'}</ul>"))
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                planos = db.listar_planos(conn, eid, pid, turma_id=int(query["turma_id"]) if query.get("turma_id") else None,
+                                          status=query.get("status") or None)
+                return self._enviar(paginas.pagina_planejamento(ctx, turmas, planos, db.DISCIPLINAS, db.STATUS_PLANO,
+                                                               query.get("msg", ""), query.get("turma_id", ""), query.get("status", "")))
+
+            m = re.fullmatch(r"planejamento/(\d+)", rota)
+            if m:
+                plano = db.plano_por_id(conn, eid, int(m.group(1)))
+                if not plano:
+                    return self._enviar("Plano nao encontrado nesta escola.", status=404)
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                return self._enviar(paginas.pagina_plano_detalhe(ctx, plano, turmas, db.DISCIPLINAS, db.STATUS_PLANO, query.get("msg", "")))
 
             if rota == "batepapo":
                 return self._enviar(paginas.pagina_simples(ctx, "Bate-Papo", "batepapo", "<p>Proxima etapa: chat em tempo real entre professores e gestao desta escola (mesma base, filtrado por escola_id).</p>"))
 
             if rota == "tutorial":
-                return self._enviar(paginas.pagina_simples(ctx, "Tutorial", "tutorial", "<ol style='margin-left:22px;line-height:2'><li>Escolha sua escola no login (ou use o endereco dela).</li><li>Em <b>Diario de Classe</b>, lance frequencia e notas.</li><li>Publique em <b>Comunicados</b> — so esta escola ve.</li><li>Para trazer alunos do EduGestao, use <b>Importar do EduGestao</b>.</li></ol>"))
+                return self._enviar(paginas.pagina_simples(ctx, "Tutorial", "tutorial", "<ol style='margin-left:22px;line-height:2'><li>Entre com um <b>login fictício</b> na tela inicial (botões de perfil demo) ou digite CPF/senha demo.</li><li>Monte o <b>plano de aula</b> a partir da habilidade BNCC: unidade temática, objeto, objetivo, metodologia e avaliação.</li><li>Crie a <b>avaliação</b> em Notas e lance a nota de cada aluno (0–10).</li><li>No <b>Diário</b>, lance presença/falta do dia (falta justificada continua contando nos 75%).</li><li>Confira o <b>Boletim</b>: média por disciplina, faltas, frequência e situação.</li><li>Publique em <b>Comunicados</b> — so esta escola ve.</li><li>Para trazer alunos do EduGestao, use <b>Importar do EduGestao</b>.</li></ol>"))
 
             if rota == "escolas":
                 return self._enviar(paginas.pagina_escolas(ctx, db.escolas(conn)))
@@ -209,6 +261,18 @@ class Handler(BaseHTTPRequestHandler):
                       "alunos": len(db.alunos_da_turma(conn, eid, t["id"]))}
                      for t in db.turmas_da_escola(conn, eid, pid)]
             return self._enviar(json.dumps({"escola_id": eid, "turmas": lista}, ensure_ascii=False), "application/json")
+        if rota == "api/boletim":
+            turmas = db.turmas_da_escola(conn, eid, self._professor_id(sessao))
+            tsel = None
+            if query.get("turma_id"):
+                tsel = db.turma(conn, eid, int(query["turma_id"]))
+            elif turmas:
+                tsel = turmas[0]
+            linhas = db.boletim_turma(conn, eid, tsel["id"]) if tsel else []
+            dados = [{"aluno": b["aluno"]["nome"], "matricula": b["aluno"]["matricula"], "faltas": b["faltas"],
+                      "justificadas": b["justificadas"], "frequencia_pct": b["frequencia"], "media": b["media"],
+                      "por_disciplina": b["por_disciplina"], "situacao": b["situacao"]} for b in linhas]
+            return self._enviar(json.dumps({"escola_id": eid, "turma": tsel["nome"] if tsel else None, "boletim": dados}, ensure_ascii=False), "application/json")
         return self._enviar(json.dumps({"erro": "rota nao encontrada"}), "application/json", status=404)
 
     def do_POST(self):
@@ -262,6 +326,28 @@ class Handler(BaseHTTPRequestHandler):
                              (eid, form.get("titulo", ""), form.get("corpo", ""), sessao["uid"]))
                 conn.commit()
                 return self._redirect(f"{prefixo}/comunicados?msg=" + urllib.parse.quote("Comunicado publicado."))
+
+            if rota == "notas/criar":
+                novo_id = db.criar_avaliacao(conn, eid, form)
+                if novo_id:
+                    return self._redirect(f"{prefixo}/notas?avaliacao_id={novo_id}&msg=" + urllib.parse.quote("Avaliação criada. Lance as notas abaixo."))
+                return self._redirect(f"{prefixo}/notas?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
+
+            if rota == "notas/salvar":
+                avaliacao_id = int(form.get("avaliacao_id") or 0)
+                res = db.salvar_notas(conn, eid, avaliacao_id, form)
+                msg = f"Notas salvas: {res['salvas']} lançada(s)" + (f", {res['ignoradas']} ignorada(s) (fora de 0–10)." if res["ignoradas"] else ".")
+                return self._redirect(f"{prefixo}/notas?avaliacao_id={avaliacao_id}&msg=" + urllib.parse.quote(msg))
+
+            if rota == "planejamento/salvar":
+                plano_id = db.salvar_plano(conn, eid, sessao["uid"], form)
+                if plano_id:
+                    return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote("Plano de aula salvo."))
+                return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
+
+            if rota == "planejamento/excluir":
+                db.excluir_plano(conn, eid, int(form.get("plano_id") or 0))
+                return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Plano excluído."))
 
             if rota == "importar":
                 res = db.importar_alunos_csv(conn, eid, form.get("csv", ""))
