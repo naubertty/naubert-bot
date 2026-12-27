@@ -1,0 +1,1 @@
+# Sem dependencias externas: o sistema usa apenas a biblioteca padrao do Python 3.11+.

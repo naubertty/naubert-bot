@@ -115,6 +115,28 @@ faltas e planos gerados automaticamente também são fictícios.
   `GET /api/boletim?turma_id=N` (autenticados, já filtrados pela escola da
   sessão) — base para um segundo site/front-end consumir o mesmo backend.
 
+## Publicar na internet (link público, abre em qualquer guia/celular)
+
+O preview dentro da Arena só funciona dentro dela. Para ter um link
+público permanente (ex.: `professor-online-padre-pio.onrender.com`):
+
+1. Crie uma conta gratuita em [render.com](https://render.com) e conecte
+   seu GitHub.
+2. **New → Web Service** e escolha este repositório
+   (`naubertty/naubert-bot`, branch `arena/48f93c2d-naubert-bot`) — ou
+   **New → Blueprint** para usar o `render.yaml` que já está pronto.
+3. Confirme: Build `pip install -r requirements.txt` · Start
+   `python3 app.py` (o app lê a porta da variável `PORT` sozinho).
+4. Clique em **Create Web Service**. Em 1–2 minutos o Render mostra o
+   link público no topo da página — esse abre em qualquer navegador.
+
+> No plano gratuito o serviço "dorme" após inatividade e demora ~30s
+> para acordar no primeiro acesso. Os dados demo vivem num SQLite local
+> do serviço; para uso real, ver a seção abaixo.
+
+Alternativa sem publicar: rodar no seu computador — clone o repositório,
+rode `python3 app.py` e abra `http://localhost:8000`.
+
 ## Em produção (quando sair do demo)
 
 - Subdomínio por escola apontando para este servidor (nginx/caddy), ou
