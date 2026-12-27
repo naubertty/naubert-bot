@@ -116,6 +116,18 @@ def barra(pct, baixa_em=75):
     return f"<div class='barra'><i class='{classe}' style='width:{largura:.0f}%'></i></div><small>{fmt(pct)}%</small>"
 
 
+SCRIPT_TOKEN = """
+<script>(function(){var t=null;try{t=new URL(location.href).searchParams.get('s');}catch(e){}
+if(!t){try{t=sessionStorage.getItem('po_token');}catch(e){}}
+if(!t){try{t=localStorage.getItem('po_token');}catch(e){}}
+if(t){try{sessionStorage.setItem('po_token',t);}catch(e){} try{localStorage.setItem('po_token',t);}catch(e){}
+document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;
+try{if(a.href.indexOf('/sair')>-1){var sairUrl=new URL(a.href);sairUrl.searchParams.set('s',t);a.href=sairUrl.toString();try{sessionStorage.removeItem('po_token');}catch(err){}try{localStorage.removeItem('po_token');}catch(err){}return;}
+if(a.origin===location.origin&&a.pathname.indexOf('/login-demo/')!==0){var url=new URL(a.href);if(!url.searchParams.get('s')){url.searchParams.set('s',t);a.href=url.toString();}}}catch(err){}},true);
+document.addEventListener('submit',function(e){try{var url=new URL(e.target.action||location.href);if(url.origin===location.origin&&!url.searchParams.get('s')){url.searchParams.set('s',t);e.target.action=url.toString();}}catch(err){}},true);}})();</script>
+"""
+
+
 def layout(titulo, ctx, conteudo, ativo="dashboard"):
     p = ctx["prefixo"]
     u = ctx["usuario"]
@@ -136,7 +148,7 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
 <div class="dir"><a href="{p}/comunicados" title="Comunicados">🔔</a>
 <div style="text-align:right;line-height:1.15"><b style="font-size:13px">{e(u['nome'])}</b><br><small style="color:#6b7280">{e(u['papel'])}</small></div>
 <div class="avatar">{e(ini)}</div></div></div>
-<div class="conteudo">{conteudo}</div></main></body></html>"""
+<div class="conteudo">{conteudo}</div></main>{SCRIPT_TOKEN}</body></html>"""
 
 
 def pagina_login(escolas_lista, slug_sel="", erro=""):

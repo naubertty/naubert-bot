@@ -39,8 +39,9 @@ class Handler(BaseHTTPRequestHandler):
                 out[k] = v
         return out
 
-    def _sessao(self, conn):
-        tok = self._cookies().get("sessao")
+    def _sessao(self, conn, token_url=None):
+        # Sem cookie (bloqueado em iframe cross-site), o token pode vir na URL (?s=...)
+        tok = token_url or self._cookies().get("sessao")
         if not tok:
             return None
         row = conn.execute(
@@ -60,6 +61,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(dados)
 
     def _redirect(self, para, cookies=None):
+        # Preserva ?s=<token> nos redirects (exceto destino de login/logout),
+        # pra sessao sobreviver mesmo se o navegador bloquear o cookie no iframe.
+        tok = getattr(self, "_token_url", None)
+        if tok and para.startswith("/") and "s=" not in para and "/login" not in para.split("?")[0]:
+            para = para + ("&" if "?" in para else "?") + "s=" + tok
         extra = {"Location": para}
         corpo = ""
         if cookies:
@@ -108,6 +114,12 @@ class Handler(BaseHTTPRequestHandler):
                 conn.commit()
                 attrs = self._atributos_cookie()
                 destino = (prefixo + "/dashboard") if prefixo else "/dashboard"
+                host = (self.headers.get("Host") or "").lower()
+                em_iframe = ((self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site"
+                             or host.endswith(".e2b.app") or ".e2b.app:" in host
+                             or (self.headers.get("X-Forwarded-Proto") or "").lower() == "https")
+                if em_iframe:
+                    destino += "?s=" + token
                 self._redirect(destino, [
                     f"sessao={token}; {attrs}",
                     f"escola={escola['slug']}; {attrs}"])
@@ -127,6 +139,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             parsed = urllib.parse.urlparse(self.path)
             query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+            self._token_url = query.get("s")
             partes = [p for p in parsed.path.split("/") if p]
             prefixo = ""
             slug_caminho = None
@@ -139,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             if rota.startswith("api/"):
                 return self._api(conn, rota, query)
 
-            sessao = self._sessao(conn)
+            sessao = self._sessao(conn, query.get("s"))
 
             if rota == "login":
                 slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
@@ -173,7 +186,8 @@ class Handler(BaseHTTPRequestHandler):
             hoje = date.today().isoformat()
 
             if rota == "sair":
-                conn.execute("DELETE FROM sessoes WHERE token=?", (self._cookies().get("sessao", ""),))
+                tok_sair = query.get("s") or self._cookies().get("sessao", "")
+                conn.execute("DELETE FROM sessoes WHERE token=?", (tok_sair,))
                 conn.commit()
                 return self._redirect("/login", [f"sessao=; {self._atributos_cookie()}; Max-Age=0"])
 
@@ -295,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
     def _api(self, conn, rota, query):
-        sessao = self._sessao(conn)
+        sessao = self._sessao(conn, query.get("s"))
         if rota == "api/status":
             return self._enviar(json.dumps({"ok": True, "escolas": [
                 {"slug": x["slug"], "nome": x["nome"], "municipio": x["municipio"],
@@ -334,6 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                 partes = partes[2:]
             rota = "/".join(partes)
             form = self._form()
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+            self._token_url = query.get("s") or form.get("s")
 
             if rota == "login":
                 erro = "CPF, senha ou escola invalidos."
@@ -342,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
                     return resultado
                 return self._redirect((prefixo + "/login") if prefixo else "/login?erro=" + urllib.parse.quote(erro))
 
-            sessao = self._sessao(conn)
+            sessao = self._sessao(conn, self._token_url)
             if not sessao:
                 return self._redirect("/login")
             if not secrets.compare_digest(form.get("csrf", ""), sessao["csrf"]):
