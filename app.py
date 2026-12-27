@@ -5,7 +5,7 @@ Como as escolas trabalham simultaneamente num sistema so:
   2. A escola da sessao e resolvida no servidor, nesta ordem:
      caminho /e/<slug>/...  >  subdominio <slug>.dominio  >  escola do login.
   3. Toda consulta filtra por esse escola_id (ver db.py).
-Logo: pedro-martins-filho.seusite.com e (futura) escola2.seusite.com podem
+Logo: escola-paroquial-padre-pio.seusite.com e (futura) escola2.seusite.com podem
 apontar para ESTE servidor; e a mesma maquina/base atende as duas ao mesmo tempo.
 
 Rodar:  python3 app.py        (PORTA via variavel PORT, padrao 8000)
@@ -161,9 +161,9 @@ class Handler(BaseHTTPRequestHandler):
             if rota.startswith("login-demo/"):
                 # Login ficticio DIRETO (1 clique, sem formulario): perfis demo conhecidos.
                 perfis_demo = {
-                    "maria": ("11111111111", "prof123", "pedro-martins-filho"),
+                    "maria": ("11111111111", "prof123", "escola-paroquial-padre-pio"),
                     "carlos": ("22222222222", "prof123", "escola-exemplo"),
-                    "ana": ("00000000000", "admin123", "pedro-martins-filho"),
+                    "ana": ("00000000000", "admin123", "escola-paroquial-padre-pio"),
                 }
                 perfil = perfis_demo.get(rota.split("/", 1)[1])
                 if perfil:
@@ -228,7 +228,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", ""), faltas_acum, resumo_faltas))
 
             if rota == "comunicados":
-                return self._enviar(paginas.pagina_comunicados(ctx, db.comunicados(conn, eid), query.get("msg", "")))
+                lista_com = db.comunicados(conn, eid)
+                busca = (query.get("q") or "").strip().lower()
+                if busca:
+                    lista_com = [c for c in lista_com if busca in (c["titulo"] or "").lower() or busca in (c["corpo"] or "").lower()]
+                return self._enviar(paginas.pagina_comunicados(ctx, lista_com, query.get("msg", ""), busca))
 
             if rota == "notas":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -264,15 +268,38 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(paginas.pagina_aluno_boletim(ctx, detalhe))
 
             if rota == "avaliacoes":
-                lista = db.avaliacoes_detalhadas(conn, eid, pid)
+                turmas_av = db.turmas_da_escola(conn, eid, pid)
+                todas_av = db.avaliacoes_detalhadas(conn, eid, pid)
+                filtros_av = {"turma_id": query.get("turma_id", ""), "disciplina": query.get("disciplina", ""),
+                              "bimestre": query.get("bimestre", "")}
+                lista = [a for a in todas_av
+                         if (not filtros_av["turma_id"] or str(a["turma_id"]) == str(filtros_av["turma_id"]))
+                         and (not filtros_av["disciplina"] or a["disciplina"] == filtros_av["disciplina"])
+                         and (not filtros_av["bimestre"] or a["bimestre"] == filtros_av["bimestre"])]
                 pendentes = sum(a["pendentes_correcao"] for a in lista)
-                return self._enviar(paginas.pagina_avaliacoes(ctx, lista, pendentes))
+                resumo_notas = None
+                base = (lista or todas_av)
+                if base:
+                    primeira = base[0]
+                    grupo = [a for a in todas_av if a["turma_id"] == primeira["turma_id"]
+                             and a["disciplina"] == primeira["disciplina"] and a["bimestre"] == primeira["bimestre"]]
+                    alunos_av = db.alunos_da_turma(conn, eid, primeira["turma_id"]) if primeira["turma_id"] else []
+                    mapas = {a["id"]: db.notas_da_avaliacao(conn, eid, a["id"]) for a in grupo}
+                    linhas_resumo = []
+                    for aluno in alunos_av:
+                        valores = {a["id"]: mapas[a["id"]].get(aluno["id"]) for a in grupo}
+                        lancadas = [v for v in valores.values() if v is not None]
+                        linhas_resumo.append({"aluno": aluno, "notas": valores,
+                                              "media": round(sum(lancadas) / len(lancadas), 1) if lancadas else None})
+                    resumo_notas = {"avaliacoes": grupo, "linhas": linhas_resumo,
+                                    "turma_nome": primeira["turma_nome"] or "", "disciplina": primeira["disciplina"],
+                                    "bimestre": primeira["bimestre"]}
+                return self._enviar(paginas.pagina_avaliacoes(ctx, lista, pendentes, filtros_av, resumo_notas, turmas_av, db.DISCIPLINAS, db.BIMESTRES))
 
             if rota == "calendario":
-                itens = "".join(f"<li><b>{paginas.e(a['titulo'])}</b> ({paginas.e(a['disciplina'])}) — {paginas.e(a['data'] or 'a definir')}</li>" for a in db.avaliacoes_detalhadas(conn, eid, pid) if a["data"])
-                planos_itens = "".join(f"<li><b>{paginas.e(pl['disciplina'])}</b> — {paginas.e(pl['turma_nome'])} ({paginas.e(pl['data_aula'])}) <a href='{prefixo}/planejamento/{pl['id']}'>ver plano</a></li>" for pl in db.listar_planos(conn, eid, pid, desde=hoje))
-                coms = "".join(f"<li><b>{paginas.e(c['titulo'])}</b> — {paginas.e(c['criado_em'])}</li>" for c in db.comunicados(conn, eid))
-                return self._enviar(paginas.pagina_simples(ctx, "Calendário", "calendario", f"<h3>Proximas avaliacoes</h3><ul style='margin:10px 0 18px 20px;line-height:1.9'>{itens or '<li>Nenhuma avaliacao.</li>'}</ul><h3>Planos de aula próximos</h3><ul style='margin:10px 0 18px 20px;line-height:1.9'>{planos_itens or '<li>Nenhum plano.</li>'}</ul><h3>Comunicados recentes</h3><ul style='margin:10px 0 0 20px;line-height:1.9'>{coms or '<li>Nenhum.</li>'}</ul>"))
+                return self._enviar(paginas.pagina_calendario(
+                    ctx, db.avaliacoes_detalhadas(conn, eid, pid),
+                    db.listar_planos(conn, eid, pid, desde=hoje, limite=8), db.comunicados(conn, eid)))
 
             if rota == "planejamento":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -290,10 +317,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(paginas.pagina_plano_detalhe(ctx, plano, turmas, db.DISCIPLINAS, db.STATUS_PLANO, query.get("msg", "")))
 
             if rota == "batepapo":
-                return self._enviar(paginas.pagina_simples(ctx, "Bate-Papo", "batepapo", "<p>Proxima etapa: chat em tempo real entre professores e gestao desta escola (mesma base, filtrado por escola_id).</p>"))
+                return self._enviar(paginas.pagina_batepapo(ctx))
 
             if rota == "tutorial":
-                return self._enviar(paginas.pagina_simples(ctx, "Tutorial", "tutorial", "<ol style='margin-left:22px;line-height:2'><li>Entre com um <b>login fictício</b> na tela inicial (botões de perfil demo) ou digite CPF/senha demo.</li><li>Monte o <b>plano de aula</b> a partir da habilidade BNCC: unidade temática, objeto, objetivo, metodologia e avaliação.</li><li>Crie a <b>avaliação</b> em Notas e lance a nota de cada aluno (0–10).</li><li>No <b>Diário</b>, lance presença/falta do dia (falta justificada continua contando nos 75%).</li><li>Confira o <b>Boletim</b>: média por disciplina, faltas, frequência e situação.</li><li>Publique em <b>Comunicados</b> — so esta escola ve.</li><li>Para trazer alunos do EduGestao, use <b>Importar do EduGestao</b>.</li></ol>"))
+                return self._enviar(paginas.pagina_tutorial(ctx))
 
             if rota == "escolas":
                 return self._enviar(paginas.pagina_escolas(ctx, db.escolas(conn)))
@@ -420,5 +447,5 @@ if __name__ == "__main__":
     db.init_db()
     porta = int(os.environ.get("PORT", "8000"))
     print(f"Professor Online multi-escola em http://0.0.0.0:{porta}")
-    print("Escolas: /e/pedro-martins-filho/ e /e/escola-exemplo/ (ou subdominios em producao)")
+    print("Escolas: /e/escola-paroquial-padre-pio/ e /e/escola-exemplo/ (ou subdominios em producao)")
     ThreadingHTTPServer(("0.0.0.0", porta), Handler).serve_forever()

@@ -16,9 +16,9 @@ uma da outra.
 ## Como funciona a simultaneidade
 
 ```
-pedro-martins-filho.seusite.com ─┐
-                                 ├─► este servidor (app.py) ─► mesmo banco (SQLite)
-escola-exemplo.seusite.com ──────┘        filtro por escola_id em toda consulta
+escola-paroquial-padre-pio.seusite.com ─┐
+                                        ├─► este servidor (app.py) ─► mesmo banco (SQLite)
+escola-exemplo.seusite.com ─────────────┘        filtro por escola_id em toda consulta
 ```
 
 1. Cada escola é uma linha na tabela `escolas`, com `slug` próprio.
@@ -35,14 +35,16 @@ escola-exemplo.seusite.com ──────┘        filtro por escola_id em 
 python3 app.py            # PORT=8000 por padrão; banco criado em data/app.db
 ```
 
-Acesse **`/e/pedro-martins-filho/`** ou **`/e/escola-exemplo/`** (também dá
-pra entrar por `/login` escolhendo a escola).
+Acesse **`/e/escola-paroquial-padre-pio/`** ou **`/e/escola-exemplo/`**
+(também dá pra entrar por `/login` escolhendo a escola). A escola principal
+da demonstração é a **Escola Paroquial Padre Pio**; a outra escola continua
+no mesmo sistema para provar o isolamento simultâneo.
 
 ### Usuários de demonstração (trocar antes de produção!)
 
 | Escola | Usuário **fictício** | CPF | Senha |
 |---|---|---|---|
-| U I Pedro Martins Filho | Maria José da Silva (professora) | `11111111111` | `prof123` |
+| Escola Paroquial Padre Pio | Maria José da Silva (professora) | `11111111111` | `prof123` |
 | Centro Educacional Exemplo | Carlos Eduardo Pereira (professor) | `22222222222` | `prof123` |
 | Gestor da rede | Ana Paula Ribeiro | `00000000000` | `admin123` |
 
@@ -54,11 +56,15 @@ faltas e planos gerados automaticamente também são fictícios.
 
 - Login fictício por CPF + senha (hash com PBKDF2), sessão com token + CSRF,
   com botões de acesso rápido para os perfis demo.
-- **Dashboard completo**: escola ativa, estatísticas (turmas/alunos/aulas hoje/
-  pendentes), média geral e frequência geral, caixa "Conferir antes do
-  relatório" (alunos <75% de frequência, sem notas, abaixo da média, planos em
-  rascunho), desempenho por turma, alunos com mais faltas, próximos planos e
-  avaliações, comunicados recentes e acesso rápido.
+- **Visual refinado em azul**, no padrão das referências: menu lateral com
+  Dashboard, Minhas Turmas, Diário de Classe, Planejamento, Avaliações,
+  Calendário, Comunicados, Bate-Papo e Tutorial; topo com escola ativa,
+  usuário e avatar.
+- **Dashboard completo**: hero da **Escola Paroquial Padre Pio**, cards de
+  turmas/alunos/aulas/avaliações, média geral e frequência geral, caixa
+  "Conferir antes do relatório" (alunos <75% de frequência, sem notas, abaixo
+  da média, planos em rascunho), desempenho por turma, alunos com mais faltas,
+  próximos planos e avaliações, comunicados recentes e acesso rápido.
 - Turmas e alunos (detalhe por turma, com link para o boletim do aluno).
 - **Diário de classe / faltas**: chamada por dia (presente/falta/falta
   justificada — justificada continua contando nos 75%), nota rápida do dia,
@@ -72,9 +78,14 @@ faltas e planos gerados automaticamente também são fictícios.
 - **Planos de aula (BNCC)**: CRUD completo por turma/disciplina com unidade
   temática, objeto de conhecimento, habilidade BNCC, objetivo observável,
   conteúdo, metodologia, recursos, atividade avaliativa, adaptações,
-  referências e status (rascunho/em revisão/aprovado), com filtros.
-- Comunicados: publicar e listar (isolado por escola).
-- Avaliações e calendário a partir dos dados lançados.
+  referências e status (Rascunho/Pendente/Validado/Devolvido), com filtros.
+- **Avaliações**: filtros por turma/disciplina/bimestre, agrupamento por
+  bimestre, tabela de avaliações e resumo de notas por aluno.
+- **Calendário Escolar 2026** fictício: cards de dias letivos/meta LDB,
+  meses com eventos, períodos letivos de 200 dias e itens próximos da escola.
+- Comunicados com busca, recebidos/enviados e publicação isolada por escola.
+- Bate-Papo visual por escola (envio em tempo real numa próxima etapa) e
+  Tutorial do Professor em 7 módulos/29 passos.
 - **Importar alunos por CSV** (`nome;matricula;turma`) para a escola logada —
   turma nova é criada automaticamente; funciona como ponte com os dados
   exportados do EduGestão.

@@ -1,63 +1,77 @@
-"""Paginas HTML do clone (visual inspirado no print do Professor Online)."""
+"""Paginas HTML do clone (visual refinado a partir das referencias do Professor Online)."""
+import calendar as _calendario
 import html
+from datetime import date as _date
 
 def e(valor):
     return html.escape(str(valor if valor is not None else ""))
 
 CSS = """
 * { box-sizing: border-box; margin:0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-body { background:#f3f6f5; color:#1f2937; display:flex; min-height:100vh; }
-a { color:#047857; text-decoration:none; }
-aside { width:225px; flex-shrink:0; background:linear-gradient(180deg,#059669,#047857 60%,#065f46); color:#fff; display:flex; flex-direction:column; padding:18px 12px; position:sticky; top:0; height:100vh; }
-.logo { padding:2px 10px 20px; border-bottom:1px solid rgba(255,255,255,.18); margin-bottom:14px; }
-.logo b { font-size:17px; } .logo small { display:block; opacity:.75; font-size:12px; margin-top:2px; }
-nav a { display:flex; gap:10px; align-items:center; color:#e7f5ee; padding:9px 12px; border-radius:9px; font-size:14px; margin:2px 0; }
-nav a:hover { background:rgba(255,255,255,.12); } nav a.ativo { background:rgba(255,255,255,.22); font-weight:700; color:#fff; }
-aside .rodape { margin-top:auto; border-top:1px solid rgba(255,255,255,.18); padding-top:12px; }
+body { background:#f2f7fc; color:#17233b; display:flex; min-height:100vh; }
+a { color:#0876ce; text-decoration:none; }
+a:hover { text-decoration:underline; }
+aside { width:236px; flex-shrink:0; background:linear-gradient(180deg,#065cab,#0878cf 55%,#075a9e); color:#fff; display:flex; flex-direction:column; padding:18px 12px; position:sticky; top:0; height:100vh; overflow-y:auto; box-shadow:4px 0 24px rgba(7,90,158,.18); z-index:10; }
+.logo { padding:2px 8px 18px; border-bottom:1px solid rgba(255,255,255,.20); margin-bottom:12px; display:flex; gap:10px; align-items:center; }
+.logo-icone { width:38px; height:38px; border-radius:12px; background:rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; font-size:19px; flex-shrink:0; }
+.logo b { font-size:17px; line-height:1.1; } .logo small { display:block; opacity:.78; font-size:12px; margin-top:2px; }
+.nav-grupo { font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,.62); padding:12px 12px 5px; }
+nav a { display:flex; gap:10px; align-items:center; color:#e8f3fd; padding:9px 12px; border-radius:10px; font-size:14px; margin:2px 0; }
+nav a:hover { background:rgba(255,255,255,.13); text-decoration:none; } nav a.ativo { background:rgba(255,255,255,.24); font-weight:700; color:#fff; box-shadow:inset 3px 0 0 #fff; }
+aside .rodape { margin-top:auto; border-top:1px solid rgba(255,255,255,.20); padding-top:10px; }
 main { flex:1; min-width:0; }
-.topo { background:#fff; border-bottom:1px solid #e5e7eb; padding:13px 26px; display:flex; align-items:center; gap:16px; position:sticky; top:0; z-index:5; }
-.topo h1 { font-size:19px; }
-.selo-escola { background:#d1fae5; color:#065f46; font-size:11px; font-weight:700; padding:5px 12px; border-radius:999px; letter-spacing:.3px; }
-.topo .dir { margin-left:auto; display:flex; align-items:center; gap:16px; }
-.avatar { width:38px; height:38px; border-radius:50%; background:#a7f3d0; color:#065f46; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; }
-.conteudo { padding:22px 26px 40px; max-width:1180px; margin:0 auto; }
-.banner-escola { background:linear-gradient(90deg,#ecfdf5,#f0fdf9); border:1px solid #a7f3d0; border-radius:14px; padding:16px 20px; font-size:15px; margin-bottom:18px; }
+.topo { background:rgba(255,255,255,.96); border-bottom:1px solid #dbe7f3; padding:13px 26px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:5; box-shadow:0 1px 10px rgba(15,60,110,.04); }
+.hamb { color:#7b8aa0; font-size:18px; }
+.topo h1 { font-size:19px; color:#102a4c; white-space:nowrap; }
+.selo-escola { background:#e0efff; color:#075a9e; border:1px solid #bfdcff; font-size:11px; font-weight:800; padding:6px 12px; border-radius:999px; letter-spacing:.2px; max-width:430px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.topo .dir { margin-left:auto; display:flex; align-items:center; gap:14px; }
+.topo .dir > a { font-size:17px; }
+.avatar { width:38px; height:38px; border-radius:50%; background:linear-gradient(135deg,#2ea3ff,#0876ce); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; box-shadow:0 4px 12px rgba(8,118,206,.28); }
+.conteudo { padding:24px 28px 44px; max-width:1220px; margin:0 auto; }
+.banner-escola { background:linear-gradient(90deg,#eaf5ff,#f5faff); border:1px solid #bfdcff; border-radius:16px; padding:16px 20px; font-size:15px; margin-bottom:18px; color:#075a9e; }
 .cards-topo { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:26px; }
-.card-stat { background:#fff; border:1px solid #e5e7eb; border-radius:14px; padding:18px 20px; }
-.card-stat small { color:#374151; font-weight:600; } .card-stat .num { font-size:26px; font-weight:800; margin:8px 0 2px; }
-.card-stat span { color:#6b7280; font-size:12px; }
-h2.titulo-secao { font-size:17px; margin-bottom:14px; }
-.acesso { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; margin-bottom:30px; }
-.acesso a { border-radius:16px; padding:24px; color:#fff; min-height:118px; display:flex; flex-direction:column; }
-.acesso .icone { width:42px; height:42px; border-radius:11px; background:rgba(255,255,255,.22); display:flex; align-items:center; justify-content:center; font-size:20px; margin-bottom:14px; }
-.acesso b { font-size:17px; } .acesso small { opacity:.88; font-size:13px; margin-top:3px; }
-.acesso .conta { margin-left:auto; font-size:22px; font-weight:800; align-self:flex-start; }
-.azul{background:linear-gradient(135deg,#3b82f6,#1d4ed8)} .verde{background:linear-gradient(135deg,#10b981,#059669)}
-.roxo{background:linear-gradient(135deg,#a855f7,#9333ea)} .laranja{background:linear-gradient(135deg,#f59e0b,#d97706)}
-.ceu{background:linear-gradient(135deg,#0ea5e9,#0284c7)} .rosa{background:linear-gradient(135deg,#f43f5e,#e11d48)}
-.caixa { background:#fff; border:1px solid #e5e7eb; border-radius:14px; padding:22px; margin-bottom:18px; }
-.caixa h2 { font-size:19px; } .caixa .sub { color:#6b7280; font-size:13px; margin:4px 0 16px; }
+.card-stat { background:#fff; border:1px solid #dbe7f3; border-radius:16px; padding:18px 20px; box-shadow:0 4px 18px rgba(15,60,110,.045); }
+.card-stat small { color:#52627a; font-weight:700; } .card-stat .num { font-size:27px; font-weight:850; margin:8px 0 2px; color:#102a4c; }
+.card-stat span { color:#7b8aa0; font-size:12px; }
+.stat-topo { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.icone-azul { width:42px; height:42px; border-radius:13px; background:#e3f1ff; color:#0876ce; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0; }
+h2.titulo-secao { font-size:17px; margin:26px 0 14px; color:#102a4c; }
+.acesso { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:8px; }
+.acesso a { border-radius:16px; padding:20px; color:#17233b; min-height:118px; display:flex; flex-direction:column; background:#fff; border:1px solid #dbe7f3; box-shadow:0 4px 18px rgba(15,60,110,.045); position:relative; }
+.acesso a:hover { text-decoration:none; border-color:#9fd0ff; transform:translateY(-1px); }
+.acesso .icone { width:44px; height:44px; border-radius:13px; background:#e3f1ff; color:#0876ce; display:flex; align-items:center; justify-content:center; font-size:20px; margin-bottom:13px; }
+.acesso b { font-size:16px; color:#102a4c; } .acesso small { color:#7b8aa0; font-size:13px; margin-top:3px; }
+.acesso .conta { position:absolute; top:18px; right:18px; font-size:13px; font-weight:800; color:#0876ce; background:#eaf5ff; border-radius:999px; padding:3px 9px; }
+.acesso .seta { position:absolute; right:18px; bottom:16px; color:#9fb2c8; }
+.azul,.verde,.roxo,.laranja,.ceu,.rosa{background:#fff}
+.caixa { background:#fff; border:1px solid #dbe7f3; border-radius:16px; padding:22px; margin-bottom:18px; box-shadow:0 4px 18px rgba(15,60,110,.045); }
+.caixa h2 { font-size:19px; color:#102a4c; } .caixa .sub { color:#7b8aa0; font-size:13px; margin:4px 0 16px; line-height:1.5; }
 table { width:100%; border-collapse:collapse; font-size:14px; }
-th,td { text-align:left; padding:10px 12px; border-bottom:1px solid #eef2f1; }
-th { color:#6b7280; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
-input,select,textarea { width:100%; padding:11px 12px; border:1px solid #d1d5db; border-radius:9px; font-size:14px; background:#fff; }
-label { display:block; font-size:13px; font-weight:600; margin:12px 0 5px; }
-button, .btn { display:inline-block; background:#059669; color:#fff; border:0; padding:11px 20px; border-radius:9px; font-size:14px; font-weight:700; cursor:pointer; }
-button:hover,.btn:hover{background:#047857}
-.btn-sec { background:#e5e7eb; color:#374151; } .btn-sec:hover{background:#d1d5db}
-.tag { background:#d1fae5; color:#065f46; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; }
+th,td { text-align:left; padding:11px 12px; border-bottom:1px solid #edf3f9; vertical-align:middle; }
+th { color:#73849c; font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
+tbody tr:hover td { background:#f8fbff; }
+input,select,textarea { width:100%; padding:11px 12px; border:1px solid #cfdce9; border-radius:10px; font-size:14px; background:#fff; color:#17233b; }
+input:focus,select:focus,textarea:focus { outline:3px solid #d8edff; border-color:#0783df; }
+label { display:block; font-size:13px; font-weight:700; margin:12px 0 5px; color:#24344d; }
+button, .btn { display:inline-block; background:linear-gradient(135deg,#1595f2,#0876ce); color:#fff; border:0; padding:11px 20px; border-radius:10px; font-size:14px; font-weight:750; cursor:pointer; box-shadow:0 5px 14px rgba(8,118,206,.20); }
+button:hover,.btn:hover{background:linear-gradient(135deg,#087fdc,#0068bd); text-decoration:none}
+.btn-sec { background:#eef4fa; color:#31506f; box-shadow:none; border:1px solid #d4e3f0; } .btn-sec:hover{background:#e1eef8}
+.tag { background:#e0efff; color:#075a9e; font-size:11px; font-weight:750; padding:4px 10px; border-radius:999px; }
 .erro { background:#fee2e2; color:#991b1b; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px; }
-.ok { background:#d1fae5; color:#065f46; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px; }
-.grid-turmas { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; }
-.card-turma { border:1px solid #e5e7eb; border-radius:14px; padding:18px; background:#fff; }
-.card-turma b { font-size:15px; } .card-turma small { color:#6b7280; display:block; margin:5px 0 12px; }
+.ok { background:#e0f2fe; color:#075985; border:1px solid #bae6fd; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px; }
+.grid-turmas { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:16px; }
+.card-turma { border:1px solid #dbe7f3; border-radius:16px; padding:20px; background:#fff; box-shadow:0 4px 18px rgba(15,60,110,.045); }
+.card-turma b { font-size:16px; color:#102a4c; } .card-turma small { color:#7b8aa0; display:block; margin:5px 0 12px; }
+.turma-meta { display:flex; gap:16px; flex-wrap:wrap; color:#64748b; font-size:13px; margin:14px 0 18px; }
+.turma-acoes { display:grid; grid-template-columns:1fr auto; gap:10px; }
+.turma-acoes .btn { text-align:center; }
 .login-wrap { display:flex; min-height:100vh; width:100%; }
-.login-lado { width:42%; background:linear-gradient(160deg,#059669,#065f46); color:#fff; display:flex; flex-direction:column; justify-content:center; padding:48px; }
+.login-lado { width:42%; background:linear-gradient(160deg,#0878cf,#065cab 55%,#074f8c); color:#fff; display:flex; flex-direction:column; justify-content:center; padding:48px; }
 .login-lado h1 { font-size:30px; margin-bottom:10px; } .login-form { flex:1; display:flex; align-items:center; justify-content:center; background:#f9fafb; }
 .login-form .caixa { width:min(420px,92%); }
 .demo { background:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:12px 14px; font-size:12.5px; margin-top:18px; line-height:1.7; }
-.barra { height:9px; background:#e5e7eb; border-radius:99px; overflow:hidden; min-width:90px; }
-.barra i { display:block; height:100%; background:#059669; border-radius:99px; }
+.barra { height:9px; background:#e3edf6; border-radius:99px; overflow:hidden; min-width:90px; }
+.barra i { display:block; height:100%; background:#1595f2; border-radius:99px; }
 .barra i.baixa { background:#ef4444; } .barra i.media { background:#f59e0b; }
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
 .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:18px; }
@@ -65,33 +79,76 @@ button:hover,.btn:hover{background:#047857}
 .tag-azul { background:#dbeafe; color:#1e40af; } .tag-cinza { background:#e5e7eb; color:#374151; }
 .tag { white-space:nowrap; display:inline-block; }
 .btn-perigo { background:#dc2626; } .btn-perigo:hover { background:#b91c1c; }
-.btn-demo { width:100%; text-align:left; background:#fff; color:#065f46; border:1px solid #a7f3d0; margin-top:8px; }
-.btn-demo:hover { background:#ecfdf5; } .btn-demo small { display:block; color:#6b7280; font-weight:400; }
+.btn-demo { width:100%; text-align:left; background:#fff; color:#075a9e; border:1px solid #bfdcff; margin-top:8px; box-shadow:none; }
+.btn-demo:hover { background:#eaf5ff; } .btn-demo small { display:block; color:#6b7280; font-weight:400; }
 .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
 .form-cheio { grid-column:1 / -1; }
 .login-lado .selo-demo { display:inline-block; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.4); padding:5px 12px; border-radius:999px; font-size:12px; font-weight:700; margin-bottom:18px; }
 nav a { padding:8px 12px; }
-@media (max-width:900px){ .grid2,.grid3,.form-grid{grid-template-columns:1fr} }
+.hero-escola { background:linear-gradient(120deg,#0878cf,#075a9e); color:#fff; border-radius:18px; padding:22px 24px; margin-bottom:18px; display:flex; align-items:center; gap:18px; box-shadow:0 12px 28px rgba(8,118,206,.22); }
+.hero-escola .icone-azul { background:rgba(255,255,255,.18); color:#fff; width:52px; height:52px; font-size:24px; }
+.hero-escola h2 { font-size:21px; margin-bottom:3px; } .hero-escola p { color:#d8edff; font-size:13px; }
+.hero-escola .ano { margin-left:auto; background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.28); padding:7px 12px; border-radius:999px; font-weight:800; font-size:12px; white-space:nowrap; }
+.alerta-lista { list-style:none; } .alerta-lista li { padding:11px 0; border-bottom:1px solid #edf3f9; font-size:14px; line-height:1.45; } .alerta-lista li:last-child{border-bottom:0}
+.mini-lista { list-style:none; } .mini-lista li { padding:10px 0; border-bottom:1px solid #edf3f9; line-height:1.45; font-size:14px; } .mini-lista li:last-child{border-bottom:0}
+.tabs { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
+.tab { background:#fff; border:1px solid #dbe7f3; color:#52627a; border-radius:999px; padding:8px 14px; font-size:13px; font-weight:750; }
+.tab.ativa { background:#e0efff; color:#075a9e; border-color:#9fd0ff; }
+.tab.inativa { opacity:.62; }
+.filtro-barra { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+.filtro-barra label { margin-top:0; }
+.empty { text-align:center; color:#7b8aa0; padding:42px 18px; } .empty .vazio-icone { font-size:42px; opacity:.45; margin-bottom:10px; }
+.search-box { position:relative; } .search-box span { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#8ca0b8; } .search-box input { padding-left:36px; }
+.chat-layout { display:grid; grid-template-columns:330px 1fr; min-height:560px; overflow:hidden; padding:0; }
+.chat-lista { border-right:1px solid #dbe7f3; padding:20px; }
+.chat-vazio { display:flex; flex-direction:column; align-items:center; justify-content:center; color:#7b8aa0; text-align:center; padding:30px; }
+.conversa { display:flex; gap:12px; padding:13px 10px; border-radius:12px; align-items:flex-start; } .conversa:hover { background:#f4f9ff; }
+.conversa .conv-icone { width:38px; height:38px; border-radius:50%; background:#e3f1ff; color:#0876ce; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.tutorial-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+.tutorial-card { background:#fff; border:1px solid #dbe7f3; border-radius:16px; padding:20px; box-shadow:0 4px 18px rgba(15,60,110,.045); }
+.tutorial-card summary { cursor:pointer; list-style:none; } .tutorial-card summary::-webkit-details-marker{display:none}
+.tutorial-card ol { margin:14px 0 0 20px; line-height:1.8; color:#52627a; font-size:13px; }
+.cal-resumo { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:18px; }
+.cal-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.mes-card { background:#fff; border:1px solid #dbe7f3; border-radius:16px; overflow:hidden; box-shadow:0 4px 18px rgba(15,60,110,.045); }
+.mes-head { background:linear-gradient(90deg,#1595f2,#0876ce); color:#fff; padding:12px 16px; display:flex; justify-content:space-between; font-weight:850; letter-spacing:.04em; }
+.mes-corpo { display:grid; grid-template-columns:1.15fr .85fr; min-height:245px; }
+.cal-table { font-size:11px; } .cal-table th,.cal-table td { padding:5px 3px; text-align:center; border-bottom:0; }
+.cal-table td { border-radius:6px; color:#52627a; } .cal-table td.evento { background:#dbeafe; color:#075a9e; font-weight:800; }
+.cal-table td.ferias { background:#38a8f5; color:#fff; font-weight:750; } .cal-table td.feriado { background:#fee2e2; color:#991b1b; font-weight:750; }
+.cal-table td.formacao { background:#fde68a; color:#92400e; font-weight:750; } .cal-table td.especial { background:#dcfce7; color:#166534; font-weight:800; }
+.mes-eventos { padding:14px 16px; font-size:12px; line-height:1.65; color:#52627a; border-left:1px solid #edf3f9; }
+.perfil-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; }
+.perfil-avatar { width:86px; height:86px; font-size:26px; margin-bottom:12px; }
+.campo-falso { background:#f4f8fc; border:1px solid #dbe7f3; border-radius:10px; padding:11px 12px; color:#52627a; font-size:14px; }
+.resumo-notas td.media { font-weight:850; color:#075a9e; }
+@media (max-width:1100px){ .tutorial-grid{grid-template-columns:repeat(2,1fr)} .cal-grid{grid-template-columns:1fr} }
+@media (max-width:900px){ .grid2,.grid3,.form-grid,.perfil-grid{grid-template-columns:1fr} .cal-resumo{grid-template-columns:repeat(2,1fr)} .chat-layout{grid-template-columns:1fr} .chat-lista{border-right:0;border-bottom:1px solid #dbe7f3} }
 @media (max-width:900px){ .cards-topo{grid-template-columns:repeat(2,1fr)} .acesso{grid-template-columns:1fr} aside{width:64px} aside .logo small, nav a span, aside .rodape span{display:none} .login-lado{display:none} }
 """
 
-NAV = [
+NAV_PRINCIPAL = [
     ("dashboard", "Dashboard", "▦"), ("turmas", "Minhas Turmas", "👥"),
-    ("diario", "Diário · Faltas", "📖"), ("planejamento", "Planos de Aula", "🗓"),
-    ("notas", "Notas", "✏️"), ("boletim", "Boletim", "🎓"),
+    ("diario", "Diário de Classe", "📖"), ("planejamento", "Planejamento", "🗓"),
     ("avaliacoes", "Avaliações", "🏅"), ("calendario", "Calendário", "📅"),
     ("comunicados", "Comunicados", "✉"), ("batepapo", "Bate-Papo", "💬"),
-    ("tutorial", "Tutorial", "❔"), ("escolas", "Escolas conectadas", "🏫"),
-    ("importar", "Importar do EduGestão", "⤒"),
+    ("tutorial", "Tutorial", "❔"),
 ]
+NAV_GESTAO = [
+    ("notas", "Lançar Notas", "✏️"), ("boletim", "Boletim", "🎓"),
+]
+NAV_REDE = [
+    ("escolas", "Escolas conectadas", "🏫"), ("importar", "Importar do EduGestão", "⤒"),
+]
+NAV = NAV_PRINCIPAL + NAV_GESTAO + NAV_REDE
 
 LOGIN_DEMO = [
     # chave do /login-demo/<chave>, nome ficticio, escola (slug), cpf, senha, rotulo do botao
-    ("maria", "Maria José da Silva", "pedro-martins-filho", "11111111111", "prof123",
-     "👩‍🏫 Maria José — Professora, Escola A"),
+    ("maria", "Maria José da Silva", "escola-paroquial-padre-pio", "11111111111", "prof123",
+     "👩‍🏫 Maria José — Professora, Escola Paroquial Padre Pio"),
     ("carlos", "Carlos Eduardo Pereira", "escola-exemplo", "22222222222", "prof123",
-     "👨‍🏫 Carlos Eduardo — Professor, Escola B"),
-    ("ana", "Ana Paula Ribeiro", "pedro-martins-filho", "00000000000", "admin123",
+     "👨‍🏫 Carlos Eduardo — Professor, escola parceira"),
+    ("ana", "Ana Paula Ribeiro", "escola-paroquial-padre-pio", "00000000000", "admin123",
      "🧭 Ana Paula — Gestora da rede (qualquer escola)"),
 ]
 
@@ -128,31 +185,43 @@ document.addEventListener('submit',function(e){try{var url=new URL(e.target.acti
 """
 
 
+def _links_nav(p, itens, ativo):
+    return "".join(
+        f'<a href="{p}/{slug}" class="{"ativo" if slug==ativo else ""}"><span>{ic}</span><span>{rot}</span></a>'
+        for slug, rot, ic in itens)
+
+
 def layout(titulo, ctx, conteudo, ativo="dashboard"):
     p = ctx["prefixo"]
     u = ctx["usuario"]
     ini = "".join(x[0] for x in u["nome"].split()[:2]).upper()
-    links = "".join(
-        f'<a href="{p}/{slug}" class="{"ativo" if slug==ativo else ""}"><span>{ic}</span><span>{rot}</span></a>'
-        for slug, rot, ic in NAV)
+    links = (
+        _links_nav(p, NAV_PRINCIPAL, ativo)
+        + '<div class="nav-grupo">Notas e desempenho</div>' + _links_nav(p, NAV_GESTAO, ativo)
+        + '<div class="nav-grupo">Rede municipal</div>' + _links_nav(p, NAV_REDE, ativo)
+    )
     return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(titulo)} · Professor Online</title><style>{CSS}</style></head><body>
-<aside><div class="logo">🎓 <b>Professor Online</b><small>Diário de Classe</small></div>
+<aside><div class="logo"><span class="logo-icone">🎓</span><span><b>Professor Online</b><small>Diário de Classe</small></span></div>
 <nav>{links}</nav>
 <div class="rodape"><nav>
-<a href="{p}/perfil"><span>👤</span><span>Meu Perfil</span></a>
+<a href="{p}/perfil" class="{"ativo" if ativo=="perfil" else ""}"><span>👤</span><span>Meu Perfil</span></a>
 <a href="{p}/sair"><span>↩</span><span>Sair</span></a></nav></div></aside>
-<main><div class="topo"><h1>{e(titulo)}</h1>
-<span class="selo-escola">🏫 {e(ctx['escola']['nome'])}</span>
+<main><div class="topo"><span class="hamb">☰</span><h1>{e(titulo)}</h1>
+<span class="selo-escola" title="Escola ativa">🏫 {e(ctx['escola']['nome'])}</span>
 <div class="dir"><a href="{p}/comunicados" title="Comunicados">🔔</a>
-<div style="text-align:right;line-height:1.15"><b style="font-size:13px">{e(u['nome'])}</b><br><small style="color:#6b7280">{e(u['papel'])}</small></div>
+<div style="text-align:right;line-height:1.15"><b style="font-size:13px">{e(u['nome'])}</b><br><small style="color:#7b8aa0">{e(u['papel'])}</small></div>
 <div class="avatar">{e(ini)}</div></div></div>
 <div class="conteudo">{conteudo}</div></main>{SCRIPT_TOKEN}</body></html>"""
 
 
 def pagina_login(escolas_lista, slug_sel="", erro=""):
-    opcoes = "".join(f'<option value="{e(x["slug"])}" {"selected" if x["slug"]==slug_sel else ""}>{e(x["nome"])}</option>' for x in escolas_lista)
+    principal = next((x for x in escolas_lista if x["slug"] == "escola-paroquial-padre-pio"),
+                     escolas_lista[0] if escolas_lista else None)
+    slug_efetivo = slug_sel or (principal["slug"] if principal else "")
+    opcoes = "".join(f'<option value="{e(x["slug"])}" {"selected" if x["slug"]==slug_efetivo else ""}>{e(x["nome"])}</option>' for x in escolas_lista)
+    nome_principal = principal["nome"] if principal else "ESCOLA PAROQUIAL PADRE PIO"
     botoes_demo = ""
     for chave, nome, slug, cpf, senha, rotulo in LOGIN_DEMO:
         # Link direto (GET /login-demo/<perfil>): entra na hora, sem POST de formulario.
@@ -164,6 +233,7 @@ def pagina_login(escolas_lista, slug_sel="", erro=""):
 <div style="font-size:44px;margin-bottom:8px">🎓</div>
 <h1>Professor Online</h1>
 <p>Diário de Classe Digital — Secretaria Municipal de Educação de Lago Verde/MA.<br><br>
+Escola principal desta demonstração: <b>{e(nome_principal)}</b>.<br><br>
 As escolas da rede trabalham <b>simultaneamente no mesmo sistema</b>, cada uma com seus dados isolados: turmas, planos de aula, notas, faltas e comunicados.</p>
 <p style="margin-top:22px;font-size:13px;opacity:.85">Nomes, CPFs, alunos e notas desta tela são <b>totalmente fictícios</b>, criados só para testar o sistema.</p></div>
 <div class="login-form"><div class="caixa"><h2>Entrar no Diário de Classe</h2><p class="sub">Informe a escola, o CPF e a senha.</p>
@@ -182,9 +252,12 @@ As escolas da rede trabalham <b>simultaneamente no mesmo sistema</b>, cada uma c
 def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None):
     p, esc_nome = ctx["prefixo"], ctx["escola"]["nome"]
     stats = stats or {}
+    cont_turmas = {pt["turma"]["id"]: pt["alunos"] for pt in stats.get("por_turma", [])}
     turma_cards = "".join(f"""
-      <div class="card-turma"><b>{e(t['nome'])}</b><small>{e(t['serie'])} · {e(t['turno'])}</small>
-      <span class="tag">Regente</span> <a class="btn btn-sec" href="{p}/turmas/{t['id']}" style="float:right;padding:7px 14px">Ver alunos</a></div>"""
+      <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
+      <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small>
+      <div class="turma-meta"><span>👥 {cont_turmas.get(t['id'], 0)} alunos</span><span>📖 Ano 2026</span></div>
+      <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">👥 Alunos</a></div></div>"""
         for t in turmas_lista) or "<p>Nenhuma turma.</p>"
     # desempenho por turma (media de notas + frequencia), estilo painel de turma dos sistemas escolares
     linhas_turma = ""
@@ -213,42 +286,41 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
         alertas.append(f"📉 <b>{stats['abaixo_media']}</b> aluno(s) com média abaixo de 6,0")
     if stats.get("planos_rascunho"):
         alertas.append(f"🗓 <b>{stats['planos_rascunho']}</b> plano(s) em rascunho aguardando revisão (<a href='{p}/planejamento'>planejamento</a>)")
-    caixa_alertas = (f"<div class='caixa' style='border-color:#fcd34d;background:#fffbeb'><h2>🔎 Conferir antes do relatório</h2>"
-                     f"<p class='sub'>Alertas calculados dos lançamentos desta escola</p><ul style='margin-left:20px;line-height:2'>"
+    caixa_alertas = (f"<div class='caixa'><h2>🔎 Conferir antes do relatório</h2>"
+                     f"<p class='sub'>Alertas calculados dos lançamentos desta escola</p><ul class='alerta-lista'>"
                      + "".join(f"<li>{a}</li>" for a in alertas) + "</ul></div>") if alertas else ""
     conteudo = f"""
-    <div class="banner-escola">🏫 <b>Escola Ativa:&nbsp; {e(esc_nome)}</b> &nbsp;<span class="tag tag-azul">ambiente fictício</span></div>
+    <section class="hero-escola"><span class="icone-azul">🏫</span><div><h2>{e(esc_nome)}</h2><p>Escola ativa · Secretaria Municipal de Educação de Lago Verde/MA · dados isolados por escola</p></div><span class="ano">Ano letivo 2026 · ambiente fictício</span></section>
     <div class="cards-topo">
-      <div class="card-stat"><small>Minhas Turmas</small><div class="num">{resumo['turmas']}</div><span>turmas atribuídas</span></div>
-      <div class="card-stat"><small>Alunos</small><div class="num">{resumo['alunos']}</div><span>em todas as turmas</span></div>
-      <div class="card-stat"><small>Aulas Hoje</small><div class="num">{resumo['aulas_hoje']}</div><span>turmas com diário hoje · {stats.get('faltas_hoje',0)} falta(s) hoje</span></div>
-      <div class="card-stat"><small>Avaliações</small><div class="num">{resumo['pendentes']}</div><span>notas pendentes de lançamento</span></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Turmas</small><div class="num">{resumo['turmas']}</div><span>turmas atribuídas a você</span></div><span class="icone-azul">👥</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Alunos</small><div class="num">{resumo['alunos']}</div><span>alunos nas suas turmas</span></div><span class="icone-azul">🎒</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Aulas</small><div class="num">{resumo.get('aulas_registradas', resumo['aulas_hoje'])}</div><span>registros de diário · {stats.get('faltas_hoje',0)} falta(s) hoje</span></div><span class="icone-azul">📖</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Avaliações</small><div class="num">{resumo['pendentes']}</div><span>notas pendentes · {resumo.get('avaliacoes_total', 0)} avaliação(ões) no total</span></div><span class="icone-azul">🏅</span></div></div>
     </div>
     <div class="grid3">
-      <div class="card-stat"><small>Média geral (notas lançadas)</small><div class="num">{fmt(stats.get('media_geral'))}</div><span>escala 0–10 · aprovação fictícia ≥ 6,0</span></div>
-      <div class="card-stat"><small>Frequência geral</small><div class="num">{fmt(stats.get('frequencia_geral'))}%</div><span>mínimo de 75% (LDB) sobre os dias registrados</span></div>
-      <div class="card-stat"><small>Em risco / sem notas</small><div class="num">{stats.get('em_risco',0)} / {stats.get('sem_notas',0)}</div><span>alunos que pedem atenção</span></div>
+      <div class="card-stat"><small>Média geral</small><div class="num">{fmt(stats.get('media_geral'))}</div><span>notas lançadas · escala 0–10</span></div>
+      <div class="card-stat"><small>Frequência geral</small><div class="num">{fmt(stats.get('frequencia_geral'))}%</div><span>meta mínima de 75% (LDB)</span>{barra(stats.get('frequencia_geral')) if stats.get('frequencia_geral') is not None else ''}</div>
+      <div class="card-stat"><small>Precisam de atenção</small><div class="num">{stats.get('em_risco',0) + stats.get('sem_notas',0) + stats.get('abaixo_media',0)}</div><span>risco por faltas, sem notas ou abaixo da média</span></div>
     </div>
-    {caixa_alertas}
     <h2 class="titulo-secao">Acesso Rápido</h2>
     <div class="acesso">
-      <a class="azul" href="{p}/turmas"><span class="conta">{total_turmas_escola}</span><span class="icone">👥</span><b>Minhas Turmas</b><small>Visualize suas turmas e alunos</small></a>
-      <a class="verde" href="{p}/diario"><span class="icone">📖</span><b>Diário · Faltas</b><small>Frequência do dia e faltas justificadas</small></a>
-      <a class="roxo" href="{p}/planejamento"><span class="icone">🗓</span><b>Planos de Aula</b><small>Planejamento BNCC por turma e disciplina</small></a>
-      <a class="laranja" href="{p}/notas"><span class="conta">{resumo['pendentes']}</span><span class="icone">✏️</span><b>Notas</b><small>Lançar notas por avaliação</small></a>
-      <a class="ceu" href="{p}/boletim"><span class="icone">🎓</span><b>Boletim</b><small>Médias, faltas e situação do aluno</small></a>
-      <a class="rosa" href="{p}/comunicados"><span class="icone">✉</span><b>Comunicados</b><small>Mensagens e ofícios recebidos</small></a>
+      <a href="{p}/turmas"><span class="conta">{total_turmas_escola} na escola</span><span class="icone">👥</span><b>Minhas Turmas</b><small>Visualize turmas, alunos e horários</small><span class="seta">›</span></a>
+      <a href="{p}/diario"><span class="icone">📖</span><b>Diário de Classe</b><small>Registre frequência, faltas e conteúdo</small><span class="seta">›</span></a>
+      <a href="{p}/planejamento"><span class="icone">🗓</span><b>Planejamento</b><small>Planos de aula alinhados à BNCC</small><span class="seta">›</span></a>
+      <a href="{p}/avaliacoes"><span class="conta">{resumo['pendentes']} pendente(s)</span><span class="icone">🏅</span><b>Avaliações</b><small>Provas, trabalhos, notas e médias</small><span class="seta">›</span></a>
+      <a href="{p}/calendario"><span class="icone">📅</span><b>Calendário</b><small>Períodos letivos, eventos e feriados</small><span class="seta">›</span></a>
+      <a href="{p}/comunicados"><span class="icone">✉</span><b>Comunicados</b><small>Ofícios e mensagens da escola</small><span class="seta">›</span></a>
     </div>
-    <div class="grid2">
+    <div class="grid2" style="margin-top:18px">
       <div class="caixa"><h2>📊 Desempenho por turma</h2><p class="sub">Média das notas e frequência acumulada registrada</p>
         <table><tr><th>Turma</th><th>Média</th><th>Frequência</th><th>Faltas</th><th></th></tr>{linhas_turma or '<tr><td colspan="5">Sem turmas.</td></tr>'}</table></div>
-      <div class="caixa"><h2>🚩 Alunos com mais faltas</h2><p class="sub">Clique no aluno para abrir o boletim dele</p>
-        <table><tr><th>Aluno</th><th>Faltas</th><th>Frequência</th><th>Situação</th></tr>{top_faltas}</table></div>
+      <div>{caixa_alertas}<div class="caixa"><h2>🚩 Alunos com mais faltas</h2><p class="sub">Clique no aluno para abrir o boletim dele</p>
+        <table><tr><th>Aluno</th><th>Faltas</th><th>Frequência</th><th>Situação</th></tr>{top_faltas}</table></div></div>
     </div>
-    <div class="grid2">
-      <div class="caixa"><h2>🗓 Próximos planos de aula</h2><ul style="margin:12px 0 0 20px;line-height:2">{prox_pl}</ul></div>
-      <div class="caixa"><h2>🏅 Próximas avaliações</h2><ul style="margin:12px 0 0 20px;line-height:2">{prox_av}</ul>
-        <h2 style="margin-top:20px">✉ Comunicados recentes</h2><ul style="margin:12px 0 0 20px;line-height:2">{rec_com}</ul></div>
+    <div class="grid3">
+      <div class="caixa"><h2>🗓 Próximos planos</h2><ul class="mini-lista">{prox_pl}</ul></div>
+      <div class="caixa"><h2>🏅 Próximas avaliações</h2><ul class="mini-lista">{prox_av}</ul></div>
+      <div class="caixa"><h2>✉ Comunicados recentes</h2><ul class="mini-lista">{rec_com}</ul></div>
     </div>
     <div class="caixa"><h2>Minhas Turmas</h2><p class="sub">Turmas atribuídas a você neste ano letivo</p>
     <div class="grid-turmas">{turma_cards}</div></div>"""
@@ -256,11 +328,17 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
 
 
 def pagina_turmas(ctx, turmas_lista, contagens):
-    linhas = "".join(
-        f'<tr><td><b>{e(t["nome"])}</b></td><td>{e(t["serie"])}</td><td>{e(t["turno"])}</td>'
-        f'<td>{contagens.get(t["id"],0)}</td><td><a href="{ctx["prefixo"]}/turmas/{t["id"]}">Ver alunos</a></td></tr>'
-        for t in turmas_lista)
-    return layout("Minhas Turmas", ctx, f'<div class="caixa"><h2>Minhas Turmas</h2><p class="sub">Somente turmas desta escola.</p><table><tr><th>Turma</th><th>Série</th><th>Turno</th><th>Alunos</th><th></th></tr>{linhas}</table></div>', "turmas")
+    p = ctx["prefixo"]
+    cards = "".join(f"""
+      <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
+      <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small>
+      <div class="turma-meta"><span>👥 {contagens.get(t['id'], 0)} alunos</span><span>📖 Ano 2026</span></div>
+      <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">🕘 Horário / alunos</a></div></div>"""
+        for t in turmas_lista) or '<div class="caixa empty"><div class="vazio-icone">👥</div>Nenhuma turma atribuída nesta escola.</div>'
+    conteudo = f"""<div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
+      <div><h2 style="font-size:22px;color:#102a4c">Minhas Turmas</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">Turmas em que você leciona na escola ativa — {e(ctx['escola']['nome'])}.</p></div>
+      <span class="tag">{len(turmas_lista)} turma(s)</span></div><div class="grid-turmas">{cards}</div>"""
+    return layout("Minhas Turmas", ctx, conteudo, "turmas")
 
 
 def pagina_turma_detalhe(ctx, turma, alunos):
@@ -312,13 +390,20 @@ def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", falt
     if resumo:
         itens = "".join(f"<li><a href=\"{p}/boletim/aluno/{r['aluno']['id']}\">{e(r['aluno']['nome'])}</a> — {r['faltas']} falta(s), {fmt(r['frequencia'])}% de frequência {tag_situacao(r['situacao'])}</li>" for r in resumo)
         resumo_html = f"<div class='caixa'><h2>🚩 Faltas acumuladas na turma</h2><p class='sub'>Quem mais faltou no período registrado (mínimo 75% de presença)</p><ul style='margin-left:20px;line-height:2'>{itens or '<li>Sem faltas registradas.</li>'}</ul></div>"
-    conteudo = f"""<div class="caixa"><h2>Diário de Classe · Frequência e Faltas</h2><p class="sub">Lance a chamada do dia — fica só nesta escola. Falta justificada continua entrando no percentual (75%); a marca serve para acompanhamento da família/secretaria.</p>
+    resumo_dia = f"""<div class="grid3" style="margin-top:18px">
+      <div class="card-stat"><small>Presentes no lançamento</small><div class="num">{presentes}</div><span>conforme o último salvamento</span></div>
+      <div class="card-stat"><small>Faltas no dia</small><div class="num">{faltas}</div><span>{justif} justificada(s)</span></div>
+      <div class="card-stat"><small>Alunos na turma</small><div class="num">{len(alunos)}</div><span>{e(turma_sel['nome']) if turma_sel else ''}</span></div>
+    </div>""" if turma_sel else ""
+    conteudo = f"""<div class="caixa"><h2>Diário de Classe</h2><p class="sub">Selecione a turma, confira a data e lance a chamada — os registros ficam somente nesta escola. Falta justificada continua entrando no percentual de 75%; a marca serve para acompanhamento da família e da secretaria.</p>
     {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
-    <form method="get" action="{p}/diario" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+    <form method="get" action="{p}/diario" class="filtro-barra">
       <div style="flex:2;min-width:220px"><label>Turma</label><select name="turma_id">{opcoes}</select></div>
       <div style="flex:1;min-width:160px"><label>Data</label><input type="date" name="data" value="{e(data)}"></div>
       <div><button type="submit" class="btn-sec">Carregar</button></div></form>
-    <div style="margin-top:18px">{form}</div></div>{resumo_html}"""
+    {resumo_dia}
+    <h2 style="margin-top:22px">Registros Diários</h2><p class="sub">Desmarque “Presente” para lançar falta. A nota rápida é um registro do dia; as notas oficiais ficam em Avaliações/Lançar Notas.</p>
+    <div style="margin-top:10px">{form}</div></div>{resumo_html}"""
     return layout("Diário de Classe", ctx, conteudo, "diario")
 
 
@@ -327,7 +412,8 @@ def _nl(txt):
 
 
 def tag_status_plano(s):
-    cor = {"Aprovado": "tag", "Em revisão": "tag tag-amarela", "Rascunho": "tag tag-cinza"}.get(s, "tag tag-cinza")
+    cor = {"Validado": "tag", "Pendente": "tag tag-amarela", "Devolvido": "tag tag-vermelha",
+           "Rascunho": "tag tag-cinza"}.get(s, "tag tag-cinza")
     return f'<span class="{cor}">{e(s or "Rascunho")}</span>'
 
 
@@ -443,17 +529,72 @@ def pagina_aluno_boletim(ctx, detalhe):
     return layout("Boletim do aluno", ctx, conteudo, "boletim")
 
 
-def pagina_avaliacoes(ctx, lista, pendentes_total):
-    linhas = ""
-    for a in lista:
-        linhas += (f"<tr><td><b>{e(a['titulo'])}</b><br><small style='color:#6b7280'>{e(a['turma_nome'] or '')} · {e(a['data'] or 'sem data')}</small></td>"
-                   f"<td>{e(a['disciplina'])}<br><small>{e(a['bimestre'])}</small></td><td>{e(a['tipo'])}</td>"
-                   f"<td>{fmt(a['media'])}</td><td>{a['lancadas']}/{a['total_alunos']}</td>"
-                   f"<td><a href='{ctx['prefixo']}/notas?avaliacao_id={a['id']}'>Lançar / ver notas</a></td></tr>")
-    tabela = linhas or '<tr><td colspan="6">Nenhuma avaliação.</td></tr>'
-    corpo = f"<p style='margin-bottom:14px'>Total de notas pendentes nesta escola: <b>{pendentes_total}</b>. O lançamento é feito na página <a href='{ctx['prefixo']}/notas'>Notas</a>.</p>" + \
-        f"<table><tr><th>Avaliação</th><th>Disciplina</th><th>Tipo</th><th>Média</th><th>Lançadas</th><th></th></tr>{tabela}</table>"
-    return pagina_simples(ctx, "Avaliações", "avaliacoes", corpo)
+def pagina_avaliacoes(ctx, lista, pendentes_total, filtros=None, resumo=None, turmas_lista=None, disciplinas=None, bimestres=None):
+    p = ctx["prefixo"]
+    filtros = filtros or {}
+    turmas_lista = turmas_lista or []
+    disciplinas = disciplinas or sorted({a["disciplina"] for a in lista if a["disciplina"]})
+    bimestres = bimestres or sorted({a["bimestre"] for a in lista if a["bimestre"]})
+
+    def marcado(nome, valor):
+        return " selected" if str(filtros.get(nome) or "") == str(valor or "") else ""
+
+    def data_br(valor):
+        if valor and len(str(valor)) == 10:
+            return f"{valor[8:10]}/{valor[5:7]}/{valor[0:4]}"
+        return valor or "—"
+
+    op_turmas = "<option value=''>Todas as turmas</option>" + "".join(
+        f'<option value="{t["id"]}"{marcado("turma_id", t["id"])}>{e(t["nome"])} - {e(t["serie"])} ({e(ctx["escola"]["nome"])})</option>'
+        for t in turmas_lista)
+    op_disc = "<option value=''>Todas as disciplinas</option>" + "".join(
+        f'<option{marcado("disciplina", d)}>{e(d)}</option>' for d in disciplinas)
+    op_bim = "<option value=''>Todos os bimestres</option>" + "".join(
+        f'<option{marcado("bimestre", b)}>{e(b)}</option>' for b in bimestres)
+
+    secoes = ""
+    for bim in bimestres:
+        grupo = [a for a in lista if a["bimestre"] == bim]
+        if not grupo:
+            continue
+        linhas = ""
+        for a in grupo:
+            linhas += (
+                f"<tr><td><span class='tag'>{e(a['tipo'])}</span></td>"
+                f"<td><b>{e(a['titulo'])}</b><br><small style='color:#7b8aa0'>{e(a['descricao'] or '')}</small></td>"
+                f"<td>{e(a['turma_nome'] or '—')}<br><small style='color:#7b8aa0'>{e(a['disciplina'])}</small></td>"
+                f"<td>{e(data_br(a['data']))}</td><td>10</td><td>1</td>"
+                f"<td>{fmt(a['media'])}<br><small style='color:#7b8aa0'>{a['lancadas']}/{a['total_alunos']} nota(s)</small></td>"
+                f"<td><a href='{p}/notas?avaliacao_id={a['id']}'>👁 Ver / lançar notas</a></td></tr>")
+        secoes += f"""<div class="caixa"><h2>🏅 Avaliações — {e(bim)}</h2>
+        <p class="sub">{len(grupo)} avaliação(ões) · nota máxima 10 · peso 1 · {pendentes_total} nota(s) pendente(s) nesta escola</p>
+        <table><tr><th>Tipo</th><th>Título</th><th>Turma / disciplina</th><th>Data</th><th>Nota Máx</th><th>Peso</th><th>Média</th><th>Ações</th></tr>{linhas}</table></div>"""
+    if not secoes:
+        secoes = '<div class="caixa empty"><div class="vazio-icone">🏅</div>Nenhuma avaliação encontrada com esses filtros.<br><a href="' + p + '/notas">Criar uma avaliação e lançar notas</a></div>'
+
+    resumo_html = ""
+    if resumo and resumo.get("avaliacoes"):
+        avs = resumo["avaliacoes"]
+        cab = "".join(f"<th>{e(a['titulo'])}<br><small>Peso 1</small></th>" for a in avs)
+        linhas_resumo = ""
+        for i, linha in enumerate(resumo.get("linhas", []), 1):
+            aluno = linha["aluno"]
+            notas = linha.get("notas", {})
+            celulas = "".join(f"<td>{fmt(notas.get(a['id'])) if notas.get(a['id']) is not None else '—'}</td>" for a in avs)
+            linhas_resumo += f"<tr><td>{i}</td><td><b>{e(aluno['nome'])}</b></td>{celulas}<td class='media'>{fmt(linha.get('media'))}</td></tr>"
+        resumo_html = f"""<div class="caixa"><h2>Resumo de Notas — {e(resumo.get('bimestre', ''))}</h2>
+        <p class="sub">{e(resumo.get('turma_nome', ''))} · {e(resumo.get('disciplina', ''))} · média aritmética das avaliações do grupo</p>
+        <table class="resumo-notas"><tr><th>Nº</th><th>Aluno</th>{cab}<th>Média</th></tr>{linhas_resumo or '<tr><td colspan="99">Sem alunos.</td></tr>'}</table></div>"""
+
+    conteudo = f"""
+    <div class="caixa"><form method="get" action="{p}/avaliacoes" class="filtro-barra">
+      <div style="flex:2;min-width:240px"><label>Turma</label><select name="turma_id">{op_turmas}</select></div>
+      <div style="flex:1;min-width:180px"><label>Disciplina</label><select name="disciplina">{op_disc}</select></div>
+      <div style="flex:1;min-width:160px"><label>Bimestre</label><select name="bimestre">{op_bim}</select></div>
+      <div><button type="submit">Filtrar</button></div><div><a class="btn btn-sec" href="{p}/avaliacoes">Limpar</a></div></form></div>
+    <div class="ok">📌 Para lançar ou corrigir notas, clique em <b>Ver / lançar notas</b>. As médias e o resumo abaixo são calculados das notas salvas nesta escola.</div>
+    {secoes}{resumo_html}"""
+    return layout("Avaliações", ctx, conteudo, "avaliacoes")
 
 
 _CAMPOS_FORM_PLANO = [
@@ -509,24 +650,27 @@ def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, ms
     op_status = "<option value=''>Todos os status</option>" + "".join(f'<option {"selected" if status_sel==s else ""}>{e(s)}</option>' for s in status_lista)
     linhas = ""
     for pl in planos:
-        linhas += (f"<tr><td>{e(pl['data_aula'] or '—')}</td><td><b>{e(pl['turma_nome'])}</b><br><small style='color:#6b7280'>{e(pl['disciplina'])}</small></td>"
-                   f"<td>{e(pl['objeto_conhecimento'] or pl['unidade_tematica'] or 'Sem objeto definido')}<br><small style='color:#6b7280'>{e(pl['habilidade_bncc'])}</small></td>"
+        dia = int(str(pl["data_aula"])[8:10]) if pl["data_aula"] and len(str(pl["data_aula"])) == 10 else 1
+        quinzena = "Quinzena 1" if dia <= 15 else "Quinzena 2"
+        linhas += (f"<tr><td>{e(pl['data_aula'] or '—')}<br><small style='color:#7b8aa0'>{quinzena}</small></td><td><b>{e(pl['disciplina'])} · {quinzena}</b><br><small style='color:#7b8aa0'>{e(pl['turma_nome'])}</small></td>"
+                   f"<td>{e(pl['objeto_conhecimento'] or pl['unidade_tematica'] or 'Sem objeto definido')}<br><small style='color:#7b8aa0'>{e(pl['habilidade_bncc'])}</small></td>"
                    f"<td>{tag_status_plano(pl['status'])}</td>"
                    f"<td><a href='{p}/planejamento/{pl['id']}'>Ver / editar</a> "
                    f"<form method='post' action='{p}/planejamento/excluir' style='display:inline'><input type='hidden' name='csrf' value=\"{e(ctx['csrf'])}\">"
                    f"<input type='hidden' name='plano_id' value=\"{pl['id']}\"><button type='submit' class='btn-perigo' style='padding:6px 12px;font-size:12px'>Excluir</button></form></td></tr>")
     conteudo = f"""
     {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
-    <div class="caixa"><h2>🗓 Planos de aula</h2><p class="sub">Planejamento alinhado à BNCC: unidade temática → objeto de conhecimento → habilidade → objetivo → metodologia → avaliação.</p>
-    <form method="get" action="{p}/planejamento" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:14px">
+    <div class="tabs"><span class="tab ativa">Planos de Aula</span><span class="tab inativa" title="Os planos anuais entram numa próxima etapa">Planos Anuais · em breve</span><span style="margin-left:auto"><a class="btn" href="#novo-plano">+ Novo Plano</a></span></div>
+    <div class="caixa"><h2>🗓 Planejamento</h2><p class="sub">Planos quinzenais/mensais alinhados à BNCC: unidade temática → objeto de conhecimento → habilidade → objetivo → metodologia → recursos → avaliação. Status no padrão da referência: Rascunho, Pendente, Validado ou Devolvido.</p>
+    <form method="get" action="{p}/planejamento" class="filtro-barra" style="margin-bottom:14px">
       <div style="flex:2;min-width:200px"><label>Turma</label><select name="turma_id">{op_turmas}</select></div>
       <div style="flex:1;min-width:160px"><label>Status</label><select name="status">{op_status}</select></div>
       <div><button type="submit" class="btn-sec">Filtrar</button></div></form>
-    <table><tr><th>Data</th><th>Turma / disciplina</th><th>Objeto / habilidade</th><th>Status</th><th></th></tr>
+    <table><tr><th>Data</th><th>Plano / turma</th><th>Objeto / habilidade BNCC</th><th>Status</th><th></th></tr>
     {linhas or '<tr><td colspan="5">Nenhum plano encontrado. Crie o primeiro abaixo.</td></tr>'}</table></div>
-    <div class="caixa"><h2>➕ Novo plano de aula</h2><p class="sub">Preencha a partir da habilidade BNCC: comece pelo código, derive o objetivo observável e planeje a avaliação sobre a mesma habilidade.</p>
+    <div class="caixa" id="novo-plano"><h2>➕ Novo Plano de Aula</h2><p class="sub">Selecione turma, disciplina e período. Preencha tema/objeto, habilidade BNCC, objetivos, metodologias, recursos e avaliação.</p>
     {_form_plano(ctx, turmas_lista, disciplinas, status_lista)}</div>"""
-    return layout("Planos de Aula", ctx, conteudo, "planejamento")
+    return layout("Planejamento", ctx, conteudo, "planejamento")
 
 
 def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, msg=""):
@@ -555,21 +699,159 @@ def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, ms
     return layout("Plano de Aula", ctx, conteudo, "planejamento")
 
 
-def pagina_comunicados(ctx, lista, msg=""):
-    itens = "".join(f"<table style='margin-bottom:14px'><tr><td><b>{e(c['titulo'])}</b><br><small style='color:#6b7280'>{e(c['criado_em'])} · {e(c['autor'] or '')}</small><br>{e(c['corpo'])}</td></tr></table>" for c in lista) or "<p>Nenhum comunicado.</p>"
-    conteudo = f"""<div class="caixa"><h2>Comunicados</h2><p class="sub">Mensagem nova aparece só para quem está nesta escola.</p>
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}{itens}
-    <form method="post" action="{ctx['prefixo']}/comunicados"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-    <label>Título</label><input name="titulo" required>
-    <label>Mensagem</label><textarea name="corpo" rows="3" required></textarea>
+def pagina_comunicados(ctx, lista, msg="", busca=""):
+    p = ctx["prefixo"]
+    uid = ctx["usuario"]["id"]
+    enviados = [c for c in lista if c["autor_id"] == uid]
+    def cartao(c):
+        return (f"<div style='border:1px solid #dbe7f3;border-radius:14px;padding:16px 18px;margin-bottom:12px'>"
+                f"<div style='display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap'><b>{e(c['titulo'])}</b>"
+                f"<small style='color:#7b8aa0'>{e(c['criado_em'])}</small></div>"
+                f"<small style='color:#7b8aa0'>Por {e(c['autor'] or 'Secretaria')} · somente {e(ctx['escola']['nome'])}</small>"
+                f"<p style='margin-top:8px;line-height:1.6'>{_nl(c['corpo'])}</p></div>")
+    recebidos_html = "".join(cartao(c) for c in lista) or '<div class="empty"><div class="vazio-icone">📥</div><b>Nenhum comunicado recebido</b><br>Os comunicados da Secretaria e desta escola aparecerão aqui.</div>'
+    enviados_html = "".join(cartao(c) for c in enviados) or '<div class="empty"><div class="vazio-icone">📤</div>Você ainda não publicou comunicados nesta escola.</div>'
+    conteudo = f"""
+    <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
+      <div><h2 style="font-size:22px;color:#102a4c">Comunicados</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">Comunicados oficiais da escola e envio para a comunidade escolar.</p></div>
+      <a class="btn" href="#novo-comunicado">+ Novo Comunicado</a></div>
+    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
+    <div class="caixa">
+      <div class="tabs"><span class="tab ativa">📥 Recebidos</span><span class="tab">📤 Enviados por mim · {len(enviados)}</span></div>
+      <form method="get" action="{p}/comunicados" class="filtro-barra" style="margin-bottom:16px">
+        <div class="search-box" style="flex:1;min-width:240px"><span>🔎</span><input name="q" value="{e(busca)}" placeholder="Buscar comunicados..."></div>
+        <div><button type="submit" class="btn-sec">Buscar</button></div></form>
+      <h3 style="margin-bottom:12px">Recebidos</h3>{recebidos_html}
+      <h3 style="margin:22px 0 12px">Enviados por mim</h3>{enviados_html}
+    </div>
+    <div class="caixa" id="novo-comunicado"><h2>✉ Novo Comunicado</h2><p class="sub">A publicação aparece somente para usuários desta escola.</p>
+    <form method="post" action="{p}/comunicados"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+    <label>Título</label><input name="titulo" required placeholder="Ex.: Reunião pedagógica">
+    <label>Mensagem</label><textarea name="corpo" rows="4" required placeholder="Escreva o comunicado..."></textarea>
     <p style="margin-top:14px"><button type="submit">Publicar comunicado</button></p></form></div>"""
     return layout("Comunicados", ctx, conteudo, "comunicados")
+
+
+def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista):
+    meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
+             "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
+    dias_badge = {1: 0, 2: 12, 3: 23, 4: 19}
+    classes = {}
+    def marca(mes, dias, classe):
+        for d in dias:
+            classes[(mes, d)] = classe
+    marca(1, range(1, 32), "ferias")
+    marca(2, range(2, 7), "formacao"); marca(2, [9], "especial"); marca(2, range(16, 19), "feriado"); marca(2, [28], "evento")
+    marca(3, [7, 21, 28], "evento"); marca(3, range(23, 28), "evento")
+    marca(4, [2, 3, 21], "feriado"); marca(4, [18, 23, 24, 25], "evento")
+    marca(7, [10], "evento"); marca(8, [3], "especial"); marca(9, [19], "evento")
+    marca(10, [2, 5], "evento"); marca(11, [20], "feriado"); marca(12, [18], "especial")
+    textos = {
+        1: "01 a 31 — Férias docente <small>(Férias Docente)</small>",
+        2: "02 a 06 — Jornada Pedagógica / Planejamento 2026<br>09 — Início do 1º período letivo<br>16 a 18 — Carnaval e Quarta-feira de Cinzas<br>28 — Reunião de pais",
+        3: "07 — Sábado letivo<br>21 — Planejamento coletivo<br>23 a 27 — Avaliação diagnóstica<br>28 — Reunião de pais",
+        4: "02 e 03 — Quinta e Sexta-feira da Paixão<br>18 — Planejamento coletivo<br>21 — Tiradentes<br>23 — Encerramento do 1º período<br>24 — Início do 2º período",
+        5: "16 — Planejamento coletivo<br>30 — Conselho de classe",
+        6: "13 — Evento escolar<br>27 — Conselho de classe",
+        7: "10 — Encerramento do 2º período<br>13 a 31 — Recesso escolar",
+        8: "03 — Início do 3º período e acolhida dos estudantes",
+        9: "19 — Planejamento coletivo<br>26 — Reunião de pais",
+        10: "02 — Encerramento do 3º período<br>05 — Início do 4º período",
+        11: "20 — Dia da Consciência Negra",
+        12: "18 — Encerramento do ano letivo",
+    }
+    cards_mes = ""
+    cal = _calendario.Calendar(firstweekday=6)
+    for mes in range(1, 13):
+        semanas = ""
+        for semana in cal.monthdayscalendar(2026, mes):
+            celulas = ""
+            for dia in semana:
+                cls = classes.get((mes, dia), "") if dia else ""
+                celulas += f"<td class='{cls}'>{dia or ''}</td>"
+            semanas += f"<tr>{celulas}</tr>"
+        badge = f"DIAS LETIVOS: {dias_badge[mes]}" if mes in dias_badge else "ANO LETIVO 2026"
+        cards_mes += f"""<div class="mes-card"><div class="mes-head"><span>{meses[mes-1]}</span><span>{badge}</span></div>
+        <div class="mes-corpo"><table class="cal-table"><tr><th>D</th><th>S</th><th>T</th><th>Q</th><th>Q</th><th>S</th><th>S</th></tr>{semanas}</table>
+        <div class="mes-eventos">{textos.get(mes, '')}</div></div></div>"""
+    periodos = "".join(
+        f"<tr><td><b>{nome}</b></td><td>{periodo}</td><td style='text-align:right'><b>{dias} DIAS</b></td></tr>"
+        for nome, periodo, dias in [
+            ("1º Período", "09/02/2026 a 23/04/2026", 49), ("2º Período", "24/04/2026 a 10/07/2026", 55),
+            ("3º Período", "03/08/2026 a 02/10/2026", 45), ("4º Período", "05/10/2026 a 18/12/2026", 51)])
+    proximos = "".join(f"<li><b>{e(a['titulo'])}</b> — {e(a['disciplina'])} · {e(a['data'] or 'a definir')}</li>" for a in avaliacoes_lista if a["data"]) or "<li>Nenhuma avaliação cadastrada.</li>"
+    planos = "".join(f"<li><b>{e(pl['disciplina'])}</b> — {e(pl['turma_nome'])} · {e(pl['data_aula'])}</li>" for pl in planos_lista) or "<li>Nenhum plano próximo.</li>"
+    conteudo = f"""
+    <div style="margin-bottom:18px"><h2 style="font-size:24px;color:#102a4c">📅 Calendário Escolar 2026</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">09/02/2026 — 18/12/2026 · calendário fictício de demonstração no padrão da referência</p></div>
+    <div class="cal-resumo">
+      <div class="card-stat"><div class="stat-topo"><div><small>Dias Letivos</small><div class="num">200</div><span>Meta: 200 dias (LDB)</span></div><span class="icone-azul">📅</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Meta LDB</small><div class="num" style="font-size:20px;padding-top:7px">✓ Atingida</div><span>200 dias / 800h cumpridos</span></div><span class="icone-azul">✅</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Feriados</small><div class="num">18</div><span>dias não letivos</span></div><span class="icone-azul">⚠</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Total de Eventos</small><div class="num">56</div><span>registrados no calendário</span></div><span class="icone-azul">🗓</span></div></div>
+    </div>
+    <p style="font-size:12px;color:#7b8aa0;margin-bottom:16px">● Dia letivo &nbsp; ● Feriado &nbsp; ● Recesso &nbsp; ● Planejamento &nbsp; ● Reunião &nbsp; ● Avaliação &nbsp; ● Evento escolar &nbsp; ● Formação &nbsp; ● Início/Fim de período</p>
+    <div class="cal-grid">{cards_mes}</div>
+    <div class="caixa" style="margin-top:18px"><h2>PERÍODOS LETIVOS</h2><p class="sub">Distribuição fictícia dos 200 dias letivos de 2026</p>
+      <table>{periodos}<tr><td><b>TOTAL</b></td><td></td><td style="text-align:right;color:#0876ce"><b>200 DIAS</b></td></tr></table></div>
+    <div class="grid2">
+      <div class="caixa"><h2>Próximas avaliações desta escola</h2><ul class="mini-lista">{proximos}</ul></div>
+      <div class="caixa"><h2>Planos de aula próximos</h2><ul class="mini-lista">{planos}</ul></div>
+    </div>"""
+    return layout("Calendário Escolar", ctx, conteudo, "calendario")
+
+
+def pagina_batepapo(ctx):
+    esc = e(ctx["escola"]["nome"])
+    conteudo = f"""
+    <div class="caixa chat-layout">
+      <div class="chat-lista"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Conversas</h2><span style="font-size:22px;color:#0876ce">+</span></div>
+        <div class="search-box" style="margin:16px 0"><span>🔎</span><input placeholder="Buscar conversa..."></div>
+        <div class="conversa"><span class="conv-icone">🏫</span><div style="flex:1"><b style="font-size:13px">{esc}</b><br><small style="color:#7b8aa0">Sem mensagens</small></div><small style="color:#7b8aa0">demo</small></div>
+        <div class="conversa"><span class="conv-icone">#</span><div style="flex:1"><b style="font-size:13px">Geral</b><br><small style="color:#7b8aa0">Sem mensagens</small></div><small style="color:#7b8aa0">demo</small></div>
+        <p style="font-size:12px;color:#7b8aa0;line-height:1.6;margin-top:18px">Ambiente fictício: as conversas são separadas por escola. O envio em tempo real entra numa próxima etapa.</p></div>
+      <div class="chat-vazio"><div style="font-size:52px;opacity:.35">💬</div><p style="margin-top:12px">Selecione uma conversa para começar</p></div>
+    </div>"""
+    return layout("Bate-Papo", ctx, conteudo, "batepapo")
+
+
+def pagina_tutorial(ctx):
+    p = ctx["prefixo"]
+    modulos = [
+        ("▦", "Dashboard", "Visão geral do painel do professor com resumo de turmas, alunos e atividades.", 4, "dashboard",
+         ["Ao entrar, você é direcionado automaticamente ao Dashboard.", "Os cards mostram turmas, alunos, aulas e avaliações pendentes da escola ativa.", "Se atuar em mais de uma escola, confira a escola ativa no cabeçalho antes de lançar.", "Use o menu lateral para acessar rapidamente qualquer módulo."]),
+        ("👥", "Minhas Turmas", "Visualize suas turmas, alunos matriculados, horários e grade curricular.", 4, "turmas",
+         ["A lista mostra somente turmas da escola selecionada.", "Cada card traz nome, série, turno e número de alunos.", "Use Diário para lançar a frequência da turma.", "Use Horário/alunos para ver a relação de estudantes."]),
+        ("📖", "Diário de Classe", "Registre aulas, frequência dos alunos e conteúdos ministrados.", 5, "diario",
+         ["Primeiro selecione a turma desejada; apenas turmas da escola ativa aparecem.", "Confira a data do lançamento.", "Desmarque Presente para registrar falta e marque a justificativa quando houver.", "A nota rápida é um apoio do dia; notas oficiais ficam em Avaliações.", "Salve o diário e confira as faltas acumuladas."]),
+        ("🗓", "Planejamento", "Crie e gerencie planos de aula e planos anuais com base na BNCC.", 5, "planejamento",
+         ["O módulo possui Planos de Aula e, numa próxima etapa, Planos Anuais.", "Clique em Novo Plano e selecione turma, disciplina e período.", "Preencha tema, objeto de conhecimento, habilidade BNCC, metodologia, recursos e avaliação.", "Acompanhe o status: Rascunho, Pendente, Validado ou Devolvido.", "Revise o plano salvo na lista ou na tela de detalhes."]),
+        ("🏅", "Avaliações", "Crie avaliações, lance notas e acompanhe o desempenho dos alunos.", 5, "avaliacoes",
+         ["Filtre por turma, disciplina e bimestre.", "Crie a avaliação em Lançar Notas informando tipo, data e conteúdo.", "Lance a nota de cada aluno na escala de 0 a 10.", "Confira o resumo de notas e a média por aluno.", "Abra o Boletim para médias, faltas, frequência e situação."]),
+        ("📅", "Calendário", "Consulte o calendário escolar com feriados, eventos e períodos letivos.", 3, "calendario",
+         ["Confira dias letivos, meta da LDB, feriados e total de eventos.", "Veja os meses e os principais eventos de cada período.", "Acompanhe avaliações e planos próximos da sua escola."]),
+        ("✉", "Comunicados", "Receba e visualize ofícios e comunicados da secretaria e gestão escolar.", 3, "comunicados",
+         ["Veja comunicados recebidos somente da sua escola.", "Use a busca para localizar um comunicado.", "Publique um novo comunicado para a escola ativa."]),
+    ]
+    total = sum(m[3] for m in modulos)
+    cards = ""
+    for icone, titulo, desc, passos, rota, itens in modulos:
+        lis = "".join(f"<li>{e(item)}</li>" for item in itens)
+        cards += f"""<details class="tutorial-card"><summary><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+          <span class="icone-azul">{icone}</span><span class="tag">{passos} passos</span></div>
+          <h3 style="margin:14px 0 6px;color:#102a4c">{e(titulo)}</h3><p style="color:#7b8aa0;font-size:13px;line-height:1.55">{e(desc)}</p>
+          <span style="color:#0876ce;font-size:13px;font-weight:750">Ver passos ›</span></summary><ol>{lis}</ol>
+          <p style="margin-top:14px"><a class="btn btn-sec" href="{p}/{rota}">Abrir {e(titulo)}</a></p></details>"""
+    conteudo = f"""
+    <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:18px"><span class="icone-azul" style="width:48px;height:48px;font-size:22px">📘</span>
+      <div><h2 style="font-size:22px;color:#102a4c">Tutorial do Professor</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">{len(modulos)} módulos · {total} passos no total · clique num módulo para expandir</p></div></div>
+    <div class="tutorial-grid">{cards}</div>"""
+    return layout("Tutorial", ctx, conteudo, "tutorial")
 
 
 def pagina_escolas(ctx, lista, msg=""):
     linhas = "".join(f"<tr><td><b>{e(x['nome'])}</b><br><small>{e(x['municipio'])} · /e/{e(x['slug'])}</small></td><td>{x['turmas']}</td><td>{x['alunos']}</td><td>{x['comunicados']}</td></tr>" for x in lista)
     conteudo = f"""<div class="caixa"><h2>Escolas conectadas simultaneamente</h2>
-    <p class="sub">Um sistema, um banco só — cada escola isolada por <b>escola_id</b>. Em produção cada escola pode ter seu próprio endereço (ex.: <b>pedro-martins-filho.seusite.com</b>) apontando para este mesmo servidor.</p>
+    <p class="sub">Um sistema, um banco só — cada escola isolada por <b>escola_id</b>. Em produção cada escola pode ter seu próprio endereço (ex.: <b>escola-paroquial-padre-pio.seusite.com</b>) apontando para este mesmo servidor.</p>
     {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
     <table><tr><th>Escola</th><th>Turmas</th><th>Alunos</th><th>Comunicados</th></tr>{linhas}</table>
     <p style="margin-top:14px;font-size:13px;color:#6b7280">Para trocar de escola: saia e entre com o usuário dela (professor) ou, sendo gestor da rede, selecione a escola no login.</p></div>"""
@@ -593,10 +875,43 @@ def pagina_simples(ctx, titulo, ativo, corpo_html):
     return layout(titulo, ctx, f'<div class="caixa"><h2>{e(titulo)}</h2><p class="sub">{e(ctx["escola"]["nome"])}</p>{corpo_html}</div>', ativo)
 
 
+def _cpf_fmt(cpf):
+    d = "".join(ch for ch in str(cpf or "") if ch.isdigit()).zfill(11)[-11:]
+    return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
+
+
 def pagina_perfil(ctx):
     u = ctx["usuario"]
-    cpf = e(u["cpf"])
-    conteudo = f"""<div class="caixa"><h2>Meu Perfil</h2><p class="sub">Dados da sessão atual</p>
-    <table><tr><th>Nome</th><td>{e(u['nome'])}</td></tr><tr><th>CPF</th><td>{cpf}</td></tr>
-    <tr><th>Papel</th><td>{e(u['papel'])}</td></tr><tr><th>Escola</th><td>{e(ctx['escola']['nome'])}</td></tr></table></div>"""
-    return layout("Meu Perfil", ctx, conteudo, "")
+    ini = "".join(x[0] for x in u["nome"].split()[:2]).upper()
+    papel = "Professor" if u["papel"] == "professor" else "Gestor da rede"
+    conteudo = f"""
+    <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
+      <h2 style="font-size:22px;color:#102a4c">Meu Perfil</h2><span class="tag">Ambiente fictício de demonstração</span></div>
+    <div class="perfil-grid">
+      <div>
+        <div class="caixa"><h2>👤 Informações Pessoais</h2><p class="sub">Seus dados de identificação (fictícios nesta demonstração)</p>
+          <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><div><span class="avatar perfil-avatar">{e(ini)}</span><br><span class="tag">Foto demo</span></div>
+          <div style="flex:1;min-width:230px"><label>Nome Completo *</label><div class="campo-falso">{e(u['nome'])}</div></div></div>
+          <div class="form-grid">
+            <div><label>CPF (Login) 🔒</label><div class="campo-falso">{e(_cpf_fmt(u['cpf']))}</div><small style="color:#7b8aa0">Não pode ser alterado</small></div>
+            <div><label>Data de Nascimento</label><div class="campo-falso">Não informado</div></div>
+            <div><label>Celular</label><div class="campo-falso">(00) 00000-0000</div></div>
+            <div><label>E-mail pessoal (recuperação de senha)</label><div class="campo-falso">usuario.demo@escola.local</div></div>
+          </div></div>
+        <div class="caixa"><h2>📍 Endereço</h2><p class="sub">Endereço de residência — não preenchido neste perfil fictício</p>
+          <div class="form-grid"><div><label>CEP</label><div class="campo-falso">65705-000</div></div><div><label>Cidade</label><div class="campo-falso">Lago Verde</div></div>
+          <div><label>Estado</label><div class="campo-falso">Maranhão</div></div><div><label>Bairro</label><div class="campo-falso">Não informado</div></div></div></div>
+      </div>
+      <div>
+        <div class="caixa"><h2>🔒 Alterar Senha</h2><p class="sub">Defina uma nova senha para sua conta</p>
+          <div class="ok">Neste ambiente fictício, as senhas demo são <b>prof123</b> (professores) e <b>admin123</b> (gestora). A troca real de senha entra com os usuários oficiais da rede.</div>
+          <label>Senha Atual</label><div class="campo-falso">••••••••</div>
+          <div class="form-grid"><div><label>Nova Senha</label><div class="campo-falso">Mín. 8 caracteres</div></div><div><label>Confirmar Nova Senha</label><div class="campo-falso">Repita a nova senha</div></div></div>
+          <p style="font-size:12px;color:#7b8aa0;line-height:1.8;margin-top:12px">× Mín. 8 caracteres &nbsp; × Minúscula &nbsp; × Maiúscula &nbsp; × Número &nbsp; × Símbolo &nbsp; × Senhas conferem</p></div>
+        <div class="caixa"><h2>🛡 Informações da Conta</h2><p class="sub">Dados gerenciados pelo administrador</p>
+          <label>Perfis de Acesso</label><span class="tag">{e(papel)}</span>
+          <label>Escola ativa</label><div class="campo-falso">{e(ctx['escola']['nome'])}</div>
+          <label>Município</label><div class="campo-falso">{e(ctx['escola']['municipio'])}</div></div>
+      </div>
+    </div>"""
+    return layout("Meu Perfil", ctx, conteudo, "perfil")

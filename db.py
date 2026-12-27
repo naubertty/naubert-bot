@@ -143,7 +143,12 @@ def verificar_senha(senha, hash_guardado, salt):
 DISCIPLINAS = ["Língua Portuguesa", "Matemática", "Ciências", "História", "Geografia",
                "Arte", "Educação Física", "Inglês", "Ensino Religioso"]
 BIMESTRES = ["1º Bimestre", "2º Bimestre", "3º Bimestre", "4º Bimestre"]
-STATUS_PLANO = ["Rascunho", "Em revisão", "Aprovado"]
+STATUS_PLANO = ["Rascunho", "Pendente", "Validado", "Devolvido"]
+
+ESCOLA_PRINCIPAL_SLUG = "escola-paroquial-padre-pio"
+ESCOLA_PRINCIPAL_NOME = "ESCOLA PAROQUIAL PADRE PIO"
+ESCOLA_PRINCIPAL_SLUG_ANTIGO = "pedro-martins-filho"
+ESCOLA_PRINCIPAL_NOME_ANTIGO = "U I PEDRO MARTINS FILHO"
 # Regra escolar FICTÍCIA/de demonstração (ajustável à norma da rede):
 MEDIA_APROVACAO = 6.0
 MEDIA_RECUPERACAO_MIN = 4.0
@@ -170,6 +175,31 @@ def _migrar(conn):
         for nome, definicao in colunas:
             if nome not in atuais:
                 conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {nome} {definicao}")
+    # Status do planejamento no padrao da referencia (Validado/Pendente/Devolvido).
+    conn.execute("UPDATE planos_aula SET status='Validado' WHERE status='Aprovado'")
+    conn.execute("UPDATE planos_aula SET status='Pendente' WHERE status IN ('Em revisão','Em revisao')")
+
+
+def _atualizar_escola_principal(conn):
+    """Renomeia a escola principal em bancos demo ja criados (id preservado)."""
+    row = conn.execute(
+        "SELECT id FROM escolas WHERE slug=? OR nome=? ORDER BY id LIMIT 1",
+        (ESCOLA_PRINCIPAL_SLUG_ANTIGO, ESCOLA_PRINCIPAL_NOME_ANTIGO),
+    ).fetchone()
+    if not row:
+        return
+    conflito = conn.execute(
+        "SELECT id FROM escolas WHERE slug=? AND id<>?", (ESCOLA_PRINCIPAL_SLUG, row["id"])
+    ).fetchone()
+    if conflito:
+        conn.execute("UPDATE escolas SET nome=? WHERE id=?", (ESCOLA_PRINCIPAL_NOME, row["id"]))
+    else:
+        conn.execute("UPDATE escolas SET slug=?, nome=? WHERE id=?",
+                     (ESCOLA_PRINCIPAL_SLUG, ESCOLA_PRINCIPAL_NOME, row["id"]))
+    conn.execute(
+        "UPDATE comunicados SET corpo=replace(corpo, 'Pedro Martins Filho', 'Escola Paroquial Padre Pio') "
+        "WHERE escola_id=?", (row["id"],))
+    conn.commit()
 
 
 def _nomes_ficticios(conn):
@@ -221,14 +251,14 @@ def _seed_extras(conn):
              "Contagem e registro de quantidades até 30.",
              "Início: coleções de tampinhas misturadas. Desenvolvimento: contagem em duplas com agrupamentos de 5 e 10. Fechamento: registro no caderno e conferência coletiva.",
              "Tampinhas, palitos, cartões numerados e caderno.",
-             "Ficha individual de contagem: contou corretamente e usou estratégia de agrupamento?", "Valores redondos e apoio visual para quem precisar.", -2, "Aprovado"),
+             "Ficha individual de contagem: contou corretamente e usou estratégia de agrupamento?", "Valores redondos e apoio visual para quem precisar.", -2, "Validado"),
             ("Língua Portuguesa", "Práticas de leitura", "Leitura de palavras e frases em textos conhecidos",
              "EF01LP02 — Escrever, espontaneamente ou ditando, palavras e frases de forma alfabética.",
              "Ler e escrever palavras relacionadas ao nome e a objetos da sala.",
              "Escrita do próprio nome e de palavras do cotidiano.",
              "Início: leitura coletiva do alfabeto móvel. Desenvolvimento: formação de palavras em duplas. Fechamento: escrita no caderno.",
              "Alfabeto móvel, fichas de palavras e caderno.",
-             "Observação da escrita e correção coletiva.", "Letras móveis ampliadas e leitura compartilhada.", 1, "Em revisão"),
+             "Observação da escrita e correção coletiva.", "Letras móveis ampliadas e leitura compartilhada.", 1, "Pendente"),
             ("Ciências", "Vida e evolução", "Características dos seres vivos",
              "EF01CI04 — Comparar características físicas entre os colegas, reconhecendo a diversidade.",
              "Identificar características comuns e diferentes entre seres vivos.",
@@ -289,13 +319,14 @@ def init_db():
     conn = conectar()
     _migrar(conn)
     if conn.execute("SELECT COUNT(*) FROM escolas").fetchone()[0]:
+        _atualizar_escola_principal(conn)
         _seed_extras(conn)  # banco demo existente: aplica migracao + dados ficticios novos
         conn.close()
         return
     # --- Rede municipal: as duas escolas vivem no MESMO sistema/banco ---
     ea = conn.execute(
         "INSERT INTO escolas (slug, nome) VALUES (?,?)",
-        ("pedro-martins-filho", "U I PEDRO MARTINS FILHO"),
+        (ESCOLA_PRINCIPAL_SLUG, ESCOLA_PRINCIPAL_NOME),
     ).lastrowid
     eb = conn.execute(
         "INSERT INTO escolas (slug, nome) VALUES (?,?)",
@@ -336,7 +367,7 @@ def init_db():
                  (eb, t_b, "Trabalho de Historia", "Trabalho", "História", _bimestre_atual(),
                   (date.today() - timedelta(days=2)).isoformat(), 2))
     conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
-                 (ea, "Bem-vindos ao ano letivo", "Comunicado da escola Pedro Martins Filho.", prof_a))
+                 (ea, "Bem-vindos ao ano letivo", "Comunicado da Escola Paroquial Padre Pio.", prof_a))
     conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
                  (eb, "Reuniao pedagogica", "Comunicado exclusivo do Centro Educacional Exemplo.", prof_b))
     conn.commit()
@@ -350,7 +381,7 @@ def escolas(conn):
         """SELECT e.*, (SELECT COUNT(*) FROM turmas t WHERE t.escola_id=e.id) turmas,
                   (SELECT COUNT(*) FROM alunos a WHERE a.escola_id=e.id) alunos,
                   (SELECT COUNT(*) FROM comunicados c WHERE c.escola_id=e.id) comunicados
-           FROM escolas e ORDER BY e.nome"""
+           FROM escolas e ORDER BY CASE WHEN e.slug='escola-paroquial-padre-pio' THEN 0 ELSE 1 END, e.nome"""
     ).fetchall()
 
 
@@ -391,20 +422,36 @@ def avaliacoes(conn, escola_id):
 def resumo_escola(conn, escola_id, professor_id=None):
     turmas = turmas_da_escola(conn, escola_id, professor_id)
     ids = [t["id"] for t in turmas]
-    alunos = 0
+    alunos = pendentes = aulas_hoje = aulas_registradas = avaliacoes_total = 0
     if ids:
+        marcas = ",".join("?" * len(ids))
         alunos = conn.execute(
-            f"SELECT COUNT(*) FROM alunos WHERE escola_id=? AND turma_id IN ({','.join('?'*len(ids))})",
+            f"SELECT COUNT(*) FROM alunos WHERE escola_id=? AND turma_id IN ({marcas})",
             [escola_id, *ids],
         ).fetchone()[0]
-    pendentes = conn.execute(
-        "SELECT COALESCE(SUM(pendentes_correcao),0) FROM avaliacoes WHERE escola_id=?", (escola_id,)
-    ).fetchone()[0]
-    hoje = conn.execute(
-        "SELECT COUNT(DISTINCT turma_id) FROM diario_lancamentos WHERE escola_id=? AND data=date('now','localtime')",
-        (escola_id,),
-    ).fetchone()[0]
-    return {"turmas": len(turmas), "alunos": alunos, "pendentes": pendentes, "aulas_hoje": hoje or "-"}
+        pendentes = conn.execute(
+            f"""SELECT COALESCE(SUM(a.pendentes_correcao),0) FROM avaliacoes a
+                JOIN turmas t ON t.id=a.turma_id
+                WHERE a.escola_id=? AND a.turma_id IN ({marcas})""",
+            [escola_id, *ids],
+        ).fetchone()[0]
+        avaliacoes_total = conn.execute(
+            f"SELECT COUNT(*) FROM avaliacoes WHERE escola_id=? AND turma_id IN ({marcas})",
+            [escola_id, *ids],
+        ).fetchone()[0]
+        aulas_hoje = conn.execute(
+            f"""SELECT COUNT(DISTINCT turma_id) FROM diario_lancamentos
+                WHERE escola_id=? AND data=date('now','localtime') AND turma_id IN ({marcas})""",
+            [escola_id, *ids],
+        ).fetchone()[0]
+        aulas_registradas = conn.execute(
+            f"""SELECT COUNT(*) FROM (SELECT DISTINCT turma_id, data FROM diario_lancamentos
+                WHERE escola_id=? AND turma_id IN ({marcas}))""",
+            [escola_id, *ids],
+        ).fetchone()[0]
+    return {"turmas": len(turmas), "alunos": alunos, "pendentes": pendentes,
+            "aulas_hoje": aulas_hoje, "aulas_registradas": aulas_registradas,
+            "avaliacoes_total": avaliacoes_total}
 
 
 def lancamentos(conn, escola_id, turma_id, data):
