@@ -56,6 +56,9 @@ a:hover{text-decoration:underline}
 /* ---------- barra lateral (verde) ---------- */
 aside{position:sticky;top:0;height:100vh;overflow-y:auto;flex-shrink:0;width:236px;background:var(--side);color:#fff;padding:18px 12px;transition:width .3s var(--ease),padding .3s var(--ease)}
 .logo{display:flex;align-items:center;gap:11px;padding:4px 8px 18px;margin-bottom:6px;border-bottom:1px solid rgba(255,255,255,.14)}
+@media print{aside,.topo,.acoes,.no-print,button,.btn,details.cadastro,.hamb,.rodape,.aviso-demo{display:none!important}
+.conteudo{padding:0!important}.caixa{box-shadow:none!important;border:0!important;padding:0 0 10px!important}
+body{background:#fff!important}table{font-size:11px}a{color:inherit}}
 .logo-img{width:40px;height:40px;border-radius:50%;background:#fff;object-fit:cover;flex-shrink:0}
 .logo-icone{width:36px;height:36px;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;color:var(--brand-e);flex-shrink:0}
 .logo-icone .svg{width:19px;height:19px}

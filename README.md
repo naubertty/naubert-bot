@@ -157,3 +157,10 @@ bloqueio por tentativas, primeiro acesso com troca obrigatória (servidor HTTP r
 - **LGPD:** termo de uso, política de acesso a dados de alunos e registro de quem acessa.
 - **Banco:** SQLite atende uma escola ou poucas. Para a rede inteira, o próximo passo é PostgreSQL.
 - **Censo escolar, planos anuais e bate-papo em tempo real:** não implementados nesta versão.
+
+## Backup e dados
+
+- **Cópia completa:** em *Dados e backup* (somente coordenação/gestão), baixe o arquivo `.db`. Ele contém todas as escolas do banco, CPF e dados de alunos: guarde em local seguro.
+- **Cópia automática:** ao iniciar, o servidor grava uma cópia por dia em `data/backups/` (ou no disco persistente, em `NAUBERT_DB`). São mantidas as últimas 30.
+- **Planilhas:** alunos, turmas e equipe em CSV (separador `;`, UTF-8 com BOM, abre com acentos no Excel).
+- **Restaurar:** pare o servidor, guarde o arquivo atual e copie a cópia escolhida por cima de `app.db`. Não há restauração pela tela, para evitar sobrescrever dados por engano.

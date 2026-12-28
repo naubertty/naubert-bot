@@ -204,6 +204,24 @@ class CadastroEscolar(unittest.TestCase):
         self.assertIn("9º B (regente)", html)
         self.assertIn("9º B · Matemática", html)
 
+    # 11. copia de seguranca e planilhas: so coordenacao; professor recebe 403
+    def test_11_backup_e_exportacao(self):
+        st, corpo, _ = self.coord.req("GET", "/backup")
+        self.assertEqual(st, 200)
+        self.assertTrue(corpo.startswith("SQLite format 3"))
+        st, csv_txt, _ = self.coord.req("GET", "/exportar/alunos")
+        self.assertEqual(st, 200)
+        self.assertIn("Matrícula;Nome;Turma", csv_txt)
+        st, html, _ = self.coord.req("GET", "/dados")
+        self.assertEqual(st, 200)
+        self.assertIn("Baixar cópia completa", html)
+        prof = Cliente(self.porta)
+        prof.req("POST", "/login", {"cpf": P1_CPF, "senha": NOVA, "escola_slug": SLUG})
+        st, _, _ = prof.req("GET", "/backup")
+        self.assertEqual(st, 403)
+        st, _, _ = prof.req("GET", "/exportar/equipe")
+        self.assertEqual(st, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

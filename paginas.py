@@ -30,12 +30,13 @@ NAV_GESTAO = [
 ]
 NAV_REDE = [
     ("escolas", "Escolas conectadas", ""), ("importar", "Importar do EduGestão", "⤒"),
-    ("usuarios", "Equipe e acessos", ""), ("ano-letivo", "Ano Letivo", ""), ("auditoria", "Auditoria", ""),
+    ("usuarios", "Equipe e acessos", ""), ("dados", "Dados e backup", ""), ("ano-letivo", "Ano Letivo", ""), ("auditoria", "Auditoria", ""),
 ]
 PAPEIS = {"professor": "Professor(a)", "coordenador": "Coordenação", "gestor": "Gestão da rede"}
-ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria"}
+ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria", "dados"}
 NAV = NAV_PRINCIPAL + NAV_GESTAO + NAV_REDE
 ICONES.setdefault("alunos", ICONES["usuarios"])
+ICONES.setdefault("dados", ICONES["diario"])
 
 LOGIN_DEMO = [
     # chave do /login-demo/<chave>, nome ficticio, escola (slug), cpf, senha, rotulo do botao
@@ -1643,7 +1644,7 @@ def pagina_alunos(ctx, alunos, turmas, filtros, pode_cadastrar=False, msg="", er
                 + _form_aluno(ctx, None, turmas)
                 + '<button type="submit" class="btn">Cadastrar aluno</button></form></details>')
     conteudo = f"""{_aviso_msg(msg)}{_aviso_msg(erro) if erro else ''}
-    <div class="caixa"><h2>Alunos</h2><p class="sub">{len(alunos)} aluno(s) no ano letivo ativo ·
+    <div class="caixa"><p class="no-print" style="text-align:right;margin:0 0 8px"><button type="button" class="btn btn-sec" onclick="window.print()">Imprimir lista</button></p><h2>Alunos</h2><p class="sub">{len(alunos)} aluno(s) no ano letivo ativo ·
     {e(ctx['escola']['nome'])}</p>{filtro}{tabela}</div>{novo}"""
     return layout("Alunos", ctx, conteudo, "alunos")
 
@@ -1680,6 +1681,26 @@ def pagina_aluno_ficha(ctx, aluno, turmas, pode_editar=False, msg="", erro=""):
 
 
 SITUACAO_USUARIO = [("1", "Ativo"), ("0", "Inativo (sem acesso)")]
+
+
+def pagina_dados(ctx, copias, msg=""):
+    p = ctx["prefixo"]
+    recentes = "".join(f"<li>{e(c)}</li>" for c in copias[-5:][::-1])
+    lista_copias = f"<ul>{recentes}</ul>" if recentes else '<p class="sub">Nenhuma cópia automática ainda.</p>'
+    conteudo = f"""{_aviso_msg(msg)}
+    <div class="caixa"><h2>Cópia de segurança</h2>
+    <p class="sub">Cópia completa do sistema: alunos, turmas, notas, diário, planos e equipe. Guarde o arquivo em local
+    seguro (pen drive, Google Drive ou e-mail institucional). Ele contém CPF e dados de alunos.</p>
+    <p><a class="btn" href="{p}/backup">Baixar cópia completa (.db)</a></p>
+    <h3 style="margin-top:18px">Cópias automáticas do servidor</h3>
+    <p class="sub">Uma cópia por dia; são mantidas as últimas 30.</p>{lista_copias}</div>
+    <div class="caixa"><h2>Planilhas (CSV)</h2>
+    <p class="sub">Abrem no Excel e no LibreOffice, com separador ponto e vírgula e acentos.</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-sec" href="{p}/exportar/alunos">Alunos</a>
+    <a class="btn btn-sec" href="{p}/exportar/turmas">Turmas</a><a class="btn btn-sec" href="{p}/exportar/equipe">Equipe</a></p></div>
+    <div class="caixa"><h2>Impressão</h2>
+    <p class="sub">As listas têm o botão Imprimir. A impressão sai sem menus nem botões.</p></div>"""
+    return layout("Dados e backup", ctx, conteudo, "dados")
 
 
 def pagina_usuarios(ctx, usuarios_lista, msg="", erro="", vinculos=None):

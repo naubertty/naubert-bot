@@ -18,7 +18,7 @@ import secrets
 import threading
 import time
 import urllib.parse
-from datetime import date
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config
@@ -622,6 +622,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(paginas.pagina_usuario_editar(
                     ctx, u_ed, db.vinculos_usuario(conn, eid, u_ed["id"]), query.get("msg", ""), query.get("erro", "")))
 
+            if rota == "dados":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão acessam dados e backup.", status=403)
+                return self._enviar(paginas.pagina_dados(ctx, db.listar_copias(), query.get("msg", "")))
+
+            if rota == "backup":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão geram cópias.", status=403)
+                import tempfile
+                nome_copia = f"backup-{ctx['escola']['slug']}-{datetime.now().strftime('%Y-%m-%d-%H%M%S')}.db"
+                caminho_tmp = os.path.join(tempfile.mkdtemp(prefix="po-backup-"), nome_copia)
+                db.gerar_copia(caminho_tmp)
+                with open(caminho_tmp, "rb") as f:
+                    dados_copia = f.read()
+                db.auditar(conn, eid, sessao["uid"], "cópia de segurança baixada", nome_copia)
+                return self._enviar(dados_copia, tipo="application/octet-stream",
+                                    extra={"Content-Disposition": f'attachment; filename="{nome_copia}"'})
+
+            m = re.fullmatch(r"exportar/(alunos|turmas|equipe)", rota)
+            if m:
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão exportam planilhas.", status=403)
+                texto_csv = db.exportar_csv(conn, eid, m.group(1))
+                db.auditar(conn, eid, sessao["uid"], "exportação CSV", m.group(1))
+                nome_csv = f"{m.group(1)}-{ctx['escola']['slug']}.csv"
+                return self._enviar(texto_csv.encode("utf-8"), tipo="text/csv; charset=utf-8",
+                                    extra={"Content-Disposition": f'attachment; filename="{nome_csv}"'})
+
             if rota == "alunos":
                 gestor_a = sessao["papel"] in ("coordenador", "gestor")
                 turmas_al = db.turmas_da_escola(conn, eid, None if gestor_a else pid)
@@ -1024,6 +1052,10 @@ if __name__ == "__main__":
     for aviso in config.validar():
         print("Aviso de configuracao:", aviso)
     db.init_db()
+    try:
+        print("Copia de seguranca de hoje:", db.backup_automatico())
+    except OSError as erro:
+        print("Aviso: nao foi possivel gerar a copia automatica:", erro)
     porta = int(os.environ.get("PORT", "8000"))
     print(f"Professor Online em http://0.0.0.0:{porta} · {config.NOME_ESCOLA} · ano {config.ANO_LETIVO}"
           f" · {'DEMONSTRACAO' if config.MODO_DEMO else 'producao'}")

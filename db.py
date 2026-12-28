@@ -1845,3 +1845,74 @@ def redefinir_senha_usuario(conn, escola_id, usuario_id, senha):
     conn.execute("DELETE FROM sessoes WHERE usuario_id=?", (usuario_id,))
     conn.commit()
     return True, "Senha provisória definida. A pessoa vai trocá-la no próximo acesso."
+
+
+# ---------- copias de seguranca e exportacao ----------
+
+def _pasta_copias():
+    return os.path.join(os.path.dirname(DB_PATH), "backups")
+
+
+def gerar_copia(destino):
+    """Copia completa e consistente do banco (API de backup do SQLite), mesmo com o sistema em uso."""
+    os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
+    origem = sqlite3.connect(DB_PATH)
+    try:
+        alvo = sqlite3.connect(destino)
+        try:
+            origem.backup(alvo)
+        finally:
+            alvo.close()
+    finally:
+        origem.close()
+    return destino
+
+
+def backup_automatico(manter=30):
+    """Uma copia por dia em data/backups; remove as mais antigas além de `manter`."""
+    pasta = _pasta_copias()
+    os.makedirs(pasta, exist_ok=True)
+    destino = os.path.join(pasta, f"app-{date.today().isoformat()}.db")
+    if not os.path.exists(destino):
+        gerar_copia(destino)
+    arquivos = listar_copias()
+    for antigo in arquivos[:-manter]:
+        os.remove(os.path.join(pasta, antigo))
+    return destino
+
+
+def listar_copias():
+    pasta = _pasta_copias()
+    if not os.path.isdir(pasta):
+        return []
+    return sorted(f for f in os.listdir(pasta) if f.startswith("app-") and f.endswith(".db"))
+
+
+def exportar_csv(conn, escola_id, tipo):
+    """CSV com separador ';' e UTF-8 com BOM (abre com acentos no Excel). tipo: alunos, turmas ou equipe."""
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    if tipo == "alunos":
+        w.writerow(["Matrícula", "Nome", "Turma", "Data de nascimento", "Responsável", "Telefone", "Situação"])
+        for a in listar_alunos(conn, escola_id):
+            w.writerow([a["matricula"], a["nome"], a["turma_nome"], a["data_nascimento"], a["responsavel"],
+                        a["contato"], a["situacao"]])
+    elif tipo == "turmas":
+        w.writerow(["Turma", "Série", "Turno", "Ano letivo", "Professor regente"])
+        for t in turmas_da_escola(conn, escola_id, ano=None):
+            regente = conn.execute("SELECT nome FROM usuarios WHERE id=?", (t["professor_id"],)).fetchone() \
+                if t["professor_id"] else None
+            w.writerow([t["nome"], t["serie"], t["turno"], t["ano"], regente["nome"] if regente else ""])
+    elif tipo == "equipe":
+        w.writerow(["Nome", "CPF", "Papel", "Situação"])
+        for u in listar_usuarios(conn, escola_id):
+            if u["escola_id"] != escola_id:
+                continue
+            w.writerow([u["nome"], u["cpf"], PAPEIS_TEXTO.get(u["papel"], u["papel"]),
+                        "Ativo" if u["ativo"] else "Inativo"])
+    else:
+        raise ValueError("tipo de exportação desconhecido")
+    return "\ufeff" + buf.getvalue()
+
+
+PAPEIS_TEXTO = {"professor": "Professor(a)", "coordenador": "Coordenação", "gestor": "Gestão da rede"}
