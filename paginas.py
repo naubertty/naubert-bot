@@ -18,18 +18,18 @@ def e(valor):
 CSS = ""
 
 NAV_PRINCIPAL = [
-    ("dashboard", "Dashboard", "▦"), ("preencher", "Área do Professor", "✎"), ("turmas", "Minhas Turmas", "👥"),
-    ("diario", "Diário de Classe", "📖"), ("planejamento", "Planejamento", "🗓"),
-    ("notas", "Avaliações", "🏅"), ("calendario", "Calendário", "📅"),
-    ("comunicados", "Comunicados", "✉"), ("batepapo", "Bate-Papo", "💬"),
-    ("tutorial", "Tutorial", "❔"),
+    ("dashboard", "Dashboard", ""), ("preencher", "Área do Professor", ""), ("turmas", "Minhas Turmas", ""),
+    ("diario", "Diário de Classe", ""), ("planejamento", "Planejamento", ""),
+    ("notas", "Avaliações", ""), ("calendario", "Calendário", ""),
+    ("comunicados", "Comunicados", ""), ("batepapo", "Bate-Papo", ""),
+    ("tutorial", "Tutorial", ""),
 ]
 NAV_GESTAO = [
-    ("boletim", "Boletim", "🎓"),
+    ("boletim", "Boletim", ""),
 ]
 NAV_REDE = [
-    ("escolas", "Escolas conectadas", "🏫"), ("importar", "Importar do EduGestão", "⤒"),
-    ("usuarios", "Usuários e acessos", "🔐"), ("ano-letivo", "Ano Letivo", "🗓"), ("auditoria", "Auditoria", "🧾"),
+    ("escolas", "Escolas conectadas", ""), ("importar", "Importar do EduGestão", "⤒"),
+    ("usuarios", "Usuários e acessos", ""), ("ano-letivo", "Ano Letivo", ""), ("auditoria", "Auditoria", ""),
 ]
 PAPEIS = {"professor": "Professor(a)", "coordenador": "Coordenação", "gestor": "Gestão da rede"}
 ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria"}
@@ -38,15 +38,15 @@ NAV = NAV_PRINCIPAL + NAV_GESTAO + NAV_REDE
 LOGIN_DEMO = [
     # chave do /login-demo/<chave>, nome ficticio, escola (slug), cpf, senha, rotulo do botao
     ("maria", "Maria José da Silva", "escola-paroquial-padre-pio", "11111111111", "prof123",
-     "👩‍🏫 Maria José — Professora, Escola Paroquial Padre Pio"),
+     "Maria José — Professora, Escola Paroquial Padre Pio"),
     ("carlos", "Carlos Eduardo Pereira", "escola-exemplo", "22222222222", "prof123",
-     "👨‍🏫 Carlos Eduardo — Professor, escola parceira"),
+     "Carlos Eduardo — Professor, escola parceira"),
     ("ana", "Ana Paula Ribeiro", "escola-paroquial-padre-pio", "00000000000", "admin123",
-     "🧭 Ana Paula — Gestora da rede (qualquer escola)"),
+     "Ana Paula — Gestora da rede (qualquer escola)"),
     ("fernanda", "Fernanda Costa", "escola-paroquial-padre-pio", "33333333333", "coord123",
-     "🧭 Fernanda Costa — Coordenadora (corrige planos), Padre Pio"),
+     "Fernanda Costa — Coordenadora (corrige planos), Padre Pio"),
     ("ricardo", "Ricardo Almeida", "escola-exemplo", "44444444444", "coord123",
-     "🧭 Ricardo Almeida — Coordenador, escola parceira"),
+     "Ricardo Almeida — Coordenador, escola parceira"),
 ]
 
 
@@ -120,7 +120,7 @@ def _aviso(ctx):
     if not ctx.get("aviso"):
         return ""
     return ('<div class="erro" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d">'
-            '🔒 ' + e(ctx["aviso"]) + '</div>')
+            '' + e(ctx["aviso"]) + '</div>')
 
 
 def _bloco_bimestres(ctx, status):
@@ -143,7 +143,7 @@ def _bloco_bimestres(ctx, status):
                 f'<input type="hidden" name="acao" value="{acao}">'
                 f'<button type="submit" class="{classe}">{rotulo}</button></form>')
         linhas += f"<tr><td><b>{e(bim)}</b></td><td>{situacao}</td><td>{detalhe}</td><td>{form}</td></tr>"
-    return ('<div class="caixa"><h2>🔒 Fechamento de bimestres — ' + str(ano) + '</h2>'
+    return ('<div class="caixa"><h2>Fechamento de bimestres — ' + str(ano) + '</h2>'
             '<p class="sub">Com o bimestre fechado, diário, aulas, notas e planejamento daquele período ficam somente '
             'leitura. Só a coordenação ou a gestão reabre.</p>'
             '<table><tr><th>Bimestre</th><th>Situação</th><th></th><th></th></tr>' + linhas + '</table></div>')
@@ -167,7 +167,7 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
 <div class="rodape"><nav>
 <a href="{p}/perfil" class="{"ativo" if ativo=="perfil" else ""}">{ICONES["perfil"]}<span>Meu Perfil</span></a>
 <a href="{p}/sair">{ICONES["sair"]}<span>Sair</span></a></nav></div></aside>
-<main><div class="topo"><button type="button" class="hamb" aria-label="Recolher ou abrir menu">☰</button><h1>{e(titulo)}</h1>
+<main><div class="topo"><button type="button" class="hamb" aria-label="Recolher ou abrir menu"></button><h1>{e(titulo)}</h1>
 <span class="selo-escola" title="Escola ativa">{e(ctx['escola']['nome'])} · {ctx.get('ano', config.ANO_LETIVO)}</span>
 <div class="dir"><a href="{p}/comunicados" title="Comunicados" aria-label="Comunicados">{ICONES["comunicados"]}</a>
 <div style="text-align:right;line-height:1.2"><b style="font-size:13.5px">{e(u['nome'])}</b><br><small style="font-size:12px">{e(PAPEIS.get(u['papel'], u['papel']))}</small></div>
@@ -358,7 +358,7 @@ def pagina_turmas(ctx, turmas_lista, contagens, professores=None, pode_criar=Fal
       <div class="turma-acoes"><a class="btn btn-sec" href="{p}/diario?turma_id={t['id']}">{ICONES['diario']} Diário</a>
       <button type="button" class="btn btn-sec" onclick="document.getElementById('hor-{t['id']}').showModal()">{ICONES['calendario']} Horário</button></div>
       </div>""" for t in turmas_lista) + "".join(modal_horario(ctx, t, horarios.get(t["id"])) for t in turmas_lista)
-    cards = cards or '<div class="caixa empty"><div class="vazio-icone">👥</div>Nenhuma turma atribuída nesta escola.</div>'
+    cards = cards or '<div class="caixa empty"><div class="vazio-icone"></div>Nenhuma turma atribuída nesta escola.</div>'
     nova = ""
     if pode_criar:
         prof_ops = [("", "Sem regente")] + [(x["id"], x["nome"]) for x in (professores or [])]
@@ -1021,7 +1021,7 @@ def pagina_boletim(ctx, turmas_lista, turma_sel, linhas):
                  f"<td><b>{fmt(l['media'])}</b><br><small style='color:#6b7280'>{discs}</small></td>"
                  f"<td>{tag_situacao(l['situacao'])}</td></tr>")
     conteudo = f"""
-    <div class="caixa"><h2>🎓 Boletim da turma</h2><p class="sub">Médias por disciplina, faltas e situação (regra de referência, ajustável em db.py: média ≥ 6,0 aprovado · 4,0–5,9 recuperação · frequência &lt; 75% = risco por faltas). Clique no aluno para o detalhe.</p>
+    <div class="caixa"><h2>Boletim da turma</h2><p class="sub">Médias por disciplina, faltas e situação (regra de referência, ajustável em db.py: média ≥ 6,0 aprovado · 4,0–5,9 recuperação · frequência &lt; 75% = risco por faltas). Clique no aluno para o detalhe.</p>
     {"<div class='ok'>"+e(ctx.pop('msg',''))+"</div>" if ctx.get('msg') else ""}
     <form method="get" action="{p}/boletim" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
       <div style="flex:2;min-width:220px"><label>Turma</label><select name="turma_id">{opcoes}</select></div>
@@ -1045,7 +1045,7 @@ def pagina_aluno_boletim(ctx, detalhe):
 
     faltas = "".join(f"<tr><td>{e(f['data'])}</td><td>{_tag_falta(f)}</td></tr>" for f in detalhe["faltas"]) or "<tr><td colspan='2'>Nenhuma falta registrada.</td></tr>"
     conteudo = f"""
-    <p style="margin-bottom:14px"><a href="{p}/boletim?turma_id={detalhe['turma']['id'] if detalhe['turma'] else ''}">← Voltar ao boletim da turma</a></p>
+    <p style="margin-bottom:14px"><a href="{p}/boletim?turma_id={detalhe['turma']['id'] if detalhe['turma'] else ''}">Voltar ao boletim da turma</a></p>
     <div class="caixa"><h2>{e(aluno['nome'])}</h2><p class="sub">{e(detalhe['turma']['nome'] if detalhe['turma'] else '')} · matrícula {e(aluno['matricula'])} · {e(ctx['escola']['nome'])}</p>
     <div class="grid3" style="margin-top:6px">
       <div class="card-stat"><small>Média geral</small><div class="num">{fmt(r['media'])}</div><span>{r['num_notas']} nota(s) lançada(s)</span></div>
@@ -1054,8 +1054,8 @@ def pagina_aluno_boletim(ctx, detalhe):
     </div>
     <p style="font-size:13px;color:#6b7280">Médias por disciplina: {" · ".join(f"{d}: {fmt(v)}" for d, v in sorted(r['por_disciplina'].items())) or "—"}</p></div>
     <div class="grid2">
-      <div class="caixa"><h2>✏️ Notas lançadas</h2><table style="margin-top:10px"><tr><th>Avaliação</th><th>Disciplina</th><th>Bimestre</th><th>Data</th><th>Nota</th></tr>{notas}</table></div>
-      <div class="caixa"><h2>📖 Faltas registradas</h2><table style="margin-top:10px"><tr><th>Data</th><th>Tipo</th></tr>{faltas}</table></div>
+      <div class="caixa"><h2>Notas lançadas</h2><table style="margin-top:10px"><tr><th>Avaliação</th><th>Disciplina</th><th>Bimestre</th><th>Data</th><th>Nota</th></tr>{notas}</table></div>
+      <div class="caixa"><h2>Faltas registradas</h2><table style="margin-top:10px"><tr><th>Data</th><th>Tipo</th></tr>{faltas}</table></div>
     </div>"""
     return layout("Boletim do aluno", ctx, conteudo, "boletim")
 
@@ -1196,7 +1196,7 @@ def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, ms
     for pl in planos:
         travado = papel == "professor" and pl["status"] in ("Pendente", "Validado")
         bloqueado = pl["periodo"] in fechados
-        lock = ('<small class="lock-txt">🔒 Bimestre fechado</small>' if bloqueado else "")
+        lock = ('<small class="lock-txt">Bimestre fechado</small>' if bloqueado else "")
         data_st = ""
         try:
             d = _date.fromisoformat(str(pl["atualizado_em"])[:10])
@@ -1292,7 +1292,7 @@ def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, ms
                         + _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano) + "</section>")
     conteudo = f"""
     {_aviso_msg(msg)}
-    <p style="margin-bottom:14px"><a href="{ctx['prefixo']}/planejamento">← Todos os planos</a></p>
+    <p style="margin-bottom:14px"><a href="{ctx['prefixo']}/planejamento">Todos os planos</a></p>
     <section class="caixa"><h2>{e(plano['disciplina'])} — {e(plano['turma_nome'])}</h2>
     <p class="sub">{e(_valor_plano(plano, 'periodo') or 'período não informado')} · {e(_valor_plano(plano, 'tipo_periodo') or 'Bimestral')} · {e(_valor_plano(plano, 'nivel_ensino') or NIVEL_ENSINO_PADRAO)} · {tag_status_plano(plano['status'])}</p>
     {bloco("Unidade temática", "unidade_tematica")}
@@ -1353,7 +1353,7 @@ def pagina_comunicados(ctx, lista, msg="", busca="", aba="recebidos"):
     </div>
     <form method="get" action="{p}/comunicados" class="com-busca">
       <input type="hidden" name="aba" value="{e(aba)}">
-      <span class="com-lupa">🔎</span>
+      <span class="com-lupa"></span>
       <input name="q" value="{e(busca)}" placeholder="Buscar comunicados..." aria-label="Buscar comunicados">
     </form>
     <section class="caixa com-lista">{corpo}</section>
@@ -1366,7 +1366,7 @@ def pagina_batepapo(ctx):
     conteudo = f"""
     <div class="caixa chat-layout">
       <div class="chat-lista"><div class="chat-cab"><h2>Conversas</h2><button type="button" class="chat-mais" aria-label="Nova conversa">+</button></div>
-        <div class="search-box chat-busca"><span>🔎</span><input placeholder="Buscar conversa..." aria-label="Buscar conversa"></div>
+        <div class="search-box chat-busca"><span></span><input placeholder="Buscar conversa..." aria-label="Buscar conversa"></div>
         <div class="conversa"><span class="conv-icone">{ICONES["escolas"]}</span><div class="conv-texto"><b>{esc}</b><small>Sem mensagens</small></div></div>
         <div class="conversa"><span class="conv-icone">#</span><div class="conv-texto"><b>Geral</b><small>Sem mensagens</small></div></div></div>
       <div class="chat-vazio"><div class="chat-vazio-icone">{ICONES["batepapo"]}</div><p>Selecione uma conversa para começar</p></div>
@@ -1408,7 +1408,7 @@ def pagina_calendario(ctx, ano, inicio, fim, eventos, pode_editar=False, msg="")
     p = ctx["prefixo"]
     r = calendario.resumo(ano, inicio, fim, eventos)
     total = r["total"]
-    meta = ("✓ Atingida" if total >= 200 else f"Faltam {200 - total}")
+    meta = ("Atingida" if total >= 200 else f"Faltam {200 - total}")
     kpis = f"""<div class="kpis4">
       <div class="kpi4"><div><small>Dias letivos</small><b>{total}</b><span>Meta: 200 dias (LDB)</span></div><span class="kpi4-icone">{ICONES["calendario"]}</span></div>
       <div class="kpi4 kpi-ok"><div><small>Meta LDB</small><b>{meta}</b><span>{total} de 200 dias · 800h</span></div><span class="kpi4-icone">{ICONES["sol"]}</span></div>
@@ -1504,19 +1504,19 @@ def pagina_calendario(ctx, ano, inicio, fim, eventos, pode_editar=False, msg="")
 def pagina_tutorial(ctx):
     p = ctx["prefixo"]
     modulos = [
-        ("▦", "Dashboard", "Visão geral do painel do professor com resumo de turmas, alunos e atividades.", 4, "dashboard",
+        ("", "Dashboard", "Visão geral do painel do professor com resumo de turmas, alunos e atividades.", 4, "dashboard",
          ["Ao entrar, você é direcionado automaticamente ao Dashboard.", "Os cards mostram turmas, alunos, aulas e avaliações pendentes da escola ativa.", "Se atuar em mais de uma escola, confira a escola ativa no cabeçalho antes de lançar.", "Use o menu lateral para acessar rapidamente qualquer módulo."]),
-        ("👥", "Minhas Turmas", "Visualize suas turmas, alunos matriculados, horários e grade curricular.", 4, "turmas",
+        ("", "Minhas Turmas", "Visualize suas turmas, alunos matriculados, horários e grade curricular.", 4, "turmas",
          ["A lista mostra somente turmas da escola selecionada.", "Cada card traz nome, série, turno e número de alunos.", "Use Diário para lançar a frequência da turma.", "Use Horário/alunos para ver a relação de estudantes."]),
-        ("📖", "Diário de Classe", "Registre aulas, frequência dos alunos e conteúdos ministrados.", 5, "diario",
+        ("", "Diário de Classe", "Registre aulas, frequência dos alunos e conteúdos ministrados.", 5, "diario",
          ["Primeiro selecione a turma desejada; apenas turmas da escola ativa aparecem.", "Confira a data do lançamento.", "Desmarque Presente para registrar falta e marque a justificativa quando houver.", "A nota rápida é um apoio do dia; notas oficiais ficam em Avaliações.", "Salve o diário e confira as faltas acumuladas."]),
-        ("🗓", "Planejamento", "Crie e gerencie planos de aula e planos anuais com base na BNCC.", 5, "planejamento",
+        ("", "Planejamento", "Crie e gerencie planos de aula e planos anuais com base na BNCC.", 5, "planejamento",
          ["O módulo possui Planos de Aula e, numa próxima etapa, Planos Anuais.", "Clique em Novo Plano e selecione turma, disciplina e período.", "Preencha tema, objeto de conhecimento, habilidade BNCC, metodologia, recursos e avaliação.", "Acompanhe o status: Rascunho, Pendente, Validado ou Devolvido.", "Revise o plano salvo na lista ou na tela de detalhes."]),
-        ("🏅", "Avaliações", "Crie avaliações, lance notas e acompanhe o desempenho dos alunos.", 5, "avaliacoes",
+        ("", "Avaliações", "Crie avaliações, lance notas e acompanhe o desempenho dos alunos.", 5, "avaliacoes",
          ["Filtre por turma, disciplina e bimestre.", "Crie a avaliação em Lançar Notas informando tipo, data e conteúdo.", "Lance a nota de cada aluno na escala de 0 a 10.", "Confira o resumo de notas e a média por aluno.", "Abra o Boletim para médias, faltas, frequência e situação."]),
-        ("📅", "Calendário", "Consulte o calendário escolar com feriados, eventos e períodos letivos.", 3, "calendario",
+        ("", "Calendário", "Consulte o calendário escolar com feriados, eventos e períodos letivos.", 3, "calendario",
          ["Confira dias letivos, meta da LDB, feriados e total de eventos.", "Veja os meses e os principais eventos de cada período.", "Acompanhe avaliações e planos próximos da sua escola."]),
-        ("✉", "Comunicados", "Receba e visualize ofícios e comunicados da secretaria e gestão escolar.", 3, "comunicados",
+        ("", "Comunicados", "Receba e visualize ofícios e comunicados da secretaria e gestão escolar.", 3, "comunicados",
          ["Veja comunicados recebidos somente da sua escola.", "Use a busca para localizar um comunicado.", "Publique um novo comunicado para a escola ativa."]),
     ]
     total = sum(m[3] for m in modulos)
@@ -1529,7 +1529,7 @@ def pagina_tutorial(ctx):
           <span style="color:#0876ce;font-size:13px;font-weight:750">Ver passos ›</span></summary><ol>{lis}</ol>
           <p style="margin-top:14px"><a class="btn btn-sec" href="{p}/{rota}">Abrir {e(titulo)}</a></p></details>"""
     conteudo = f"""
-    <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:18px"><span class="icone-azul" style="width:48px;height:48px;font-size:22px">📘</span>
+    <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:18px"><span class="icone-azul" style="width:48px;height:48px;font-size:22px"></span>
       <div><h2 style="font-size:22px;color:#102a4c">Tutorial do Professor</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">{len(modulos)} módulos · {total} passos no total · clique num módulo para ver o passo a passo</p></div></div>
     <div class="tutorial-grid">{cards}</div>"""
     return layout("Tutorial", ctx, conteudo, "tutorial")
@@ -1641,14 +1641,14 @@ def pagina_perfil(ctx, msg="", erro=""):
     conteudo = f"""
     <h2 style="font-size:22px;color:#102a4c;margin-bottom:18px">Meu Perfil</h2>
     {bloco_msg}{bloco_erro}
-    <div class="caixa"><h2>👤 Meus dados</h2><p class="sub">Dados de acesso ao sistema</p>
+    <div class="caixa"><h2>Meus dados</h2><p class="sub">Dados de acesso ao sistema</p>
       <div class="form-grid">
         <div><label>Nome</label><div class="campo-falso">{e(u['nome'])}</div></div>
         <div><label>CPF (login)</label><div class="campo-falso">{e(_cpf_fmt(u['cpf']))}</div></div>
         <div><label>Perfil</label><div class="campo-falso">{e(papel_nome)}</div></div>
         <div><label>Escola</label><div class="campo-falso">{e(ctx['escola']['nome'])} · {e(ctx['escola']['municipio'])}</div></div>
       </div></div>
-    <div class="caixa"><h2>🔒 Alterar senha</h2>
+    <div class="caixa"><h2>Alterar senha</h2>
       <p class="sub">Mínimo de 8 caracteres, com letras e números. A nova senha não pode ser o seu CPF.</p>
       {aviso_troca}
       <form method="post" action="{ctx['prefixo']}/perfil/senha">
