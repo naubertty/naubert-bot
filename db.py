@@ -14,6 +14,8 @@ import secrets
 import sqlite3
 from datetime import date, timedelta
 
+import config
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("NAUBERT_DB", os.path.join(BASE, "data", "app.db"))
 
@@ -143,6 +145,15 @@ CREATE TABLE IF NOT EXISTS comunicados (
     autor_id INTEGER,
     criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+CREATE TABLE IF NOT EXISTS bimestres_fechados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    ano INTEGER NOT NULL,
+    bimestre TEXT NOT NULL,
+    fechado_por INTEGER,
+    fechado_em TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE(escola_id, ano, bimestre)
+);
 CREATE TABLE IF NOT EXISTS sessoes (
     token TEXT PRIMARY KEY,
     csrf TEXT NOT NULL,
@@ -210,6 +221,7 @@ def _migrar(conn):
         "planos_aula": [("parecer", "TEXT NOT NULL DEFAULT ''"),
                         ("parecer_por", "INTEGER")],
         "turmas": [("ano", "INTEGER NOT NULL DEFAULT 2026")],
+        "usuarios": [("trocar_senha", "INTEGER NOT NULL DEFAULT 0")],
     }
     for tabela, colunas in extras.items():
         atuais = {r[1] for r in conn.execute(f"PRAGMA table_info({tabela})")}
@@ -275,14 +287,18 @@ ANO_PADRAO_INICIO = {2026: ("2026-02-09", "2026-12-18"), 2027: ("2027-02-03", "2
 
 
 def garantir_anos(conn):
-    """Cada escola tem anos letivos configuraveis; 2027 nasce ativo (proximo ano)."""
+    """Cada escola tem anos letivos configuraveis; o ano de config.ANO_LETIVO nasce ativo."""
+    if config.MODO_DEMO:
+        anos = ANO_PADRAO_INICIO
+    else:
+        anos = {config.ANO_LETIVO: (config.ANO_INICIO, config.ANO_FIM)}
     for esc in conn.execute("SELECT id FROM escolas").fetchall():
-        for ano, (ini, fim) in ANO_PADRAO_INICIO.items():
+        for ano, (ini, fim) in anos.items():
             conn.execute(
                 "INSERT OR IGNORE INTO anos_letivos (escola_id, ano, inicio, fim, ativo) VALUES (?,?,?,?,?)",
-                (esc["id"], ano, ini, fim, 1 if ano == 2027 else 0))
+                (esc["id"], ano, ini, fim, 1 if ano == config.ANO_LETIVO else 0))
         if not conn.execute("SELECT id FROM anos_letivos WHERE escola_id=? AND ativo=1", (esc["id"],)).fetchone():
-            conn.execute("UPDATE anos_letivos SET ativo=1 WHERE escola_id=? AND ano=2027", (esc["id"],))
+            conn.execute("UPDATE anos_letivos SET ativo=1 WHERE escola_id=? AND ano=?", (esc["id"], config.ANO_LETIVO))
     conn.commit()
 
 
@@ -361,11 +377,11 @@ def criar_usuario(conn, escola_id, nome, cpf, senha, papel):
         return None, "CPF deve ter 11 digitos."
     if papel not in PAPEIS:
         return None, "Papel invalido."
-    if len(senha or "") < 6:
-        return None, "Senha com pelo menos 6 caracteres."
+    if len(senha or "") < 8:
+        return None, "Senha com pelo menos 8 caracteres."
     if conn.execute("SELECT id FROM usuarios WHERE cpf=?", (cpf,)).fetchone():
         return None, "Ja existe usuario com este CPF."
-    uid = _usuario(conn, nome, cpf, senha, papel, escola_id)
+    uid = _usuario(conn, nome, cpf, senha, papel, escola_id, trocar=1)
     conn.commit()
     return uid, ""
 
@@ -525,11 +541,11 @@ def _seed_extras(conn):
     conn.commit()
 
 
-def _usuario(conn, nome, cpf, senha, papel, escola_id):
+def _usuario(conn, nome, cpf, senha, papel, escola_id, trocar=0):
     h, salt = hash_senha(senha)
     cur = conn.execute(
-        "INSERT INTO usuarios (nome, cpf, senha_hash, salt, papel, escola_id) VALUES (?,?,?,?,?,?)",
-        (nome, cpf, h, salt, papel, escola_id),
+        "INSERT INTO usuarios (nome, cpf, senha_hash, salt, papel, escola_id, trocar_senha) VALUES (?,?,?,?,?,?,?)",
+        (nome, cpf, h, salt, papel, escola_id, trocar),
     )
     return cur.lastrowid
 
@@ -537,6 +553,10 @@ def _usuario(conn, nome, cpf, senha, papel, escola_id):
 def init_db():
     conn = conectar()
     _migrar(conn)
+    if not config.MODO_DEMO:
+        _bootstrap_producao(conn)
+        conn.close()
+        return
     if conn.execute("SELECT COUNT(*) FROM escolas").fetchone()[0]:
         _atualizar_escola_principal(conn)
         _seed_extras(conn)  # banco demo existente: aplica migracao + dados ficticios novos
@@ -592,6 +612,109 @@ def init_db():
     conn.commit()
     _seed_extras(conn)  # planos, frequencias e notas ficticias de demonstracao
     conn.close()
+
+
+# ------------------------- producao: escola real, bimestres, senhas -------------------------
+def _bootstrap_producao(conn):
+    """Modo real: cria a escola e o primeiro acesso a partir do ambiente (nada de demo)."""
+    for aviso in config.validar():
+        print("Aviso de configuracao:", aviso)
+    esc = conn.execute("SELECT id FROM escolas WHERE slug=?", (config.ESCOLA_SLUG,)).fetchone()
+    if esc:
+        eid = esc["id"]
+        conn.execute("UPDATE escolas SET nome=?, municipio=? WHERE id=?", (config.NOME_ESCOLA, config.MUNICIPIO, eid))
+    else:
+        eid = conn.execute("INSERT INTO escolas (slug, nome, municipio) VALUES (?,?,?)",
+                           (config.ESCOLA_SLUG, config.NOME_ESCOLA, config.MUNICIPIO)).lastrowid
+    garantir_anos(conn)
+    if config.ADMIN_CPF and not conn.execute("SELECT 1 FROM usuarios WHERE cpf=?", (config.ADMIN_CPF,)).fetchone():
+        _usuario(conn, config.ADMIN_NOME, config.ADMIN_CPF, config.ADMIN_SENHA, "coordenador", eid, trocar=1)
+    conn.commit()
+
+
+def trocar_senha(conn, usuario_id, atual, nova):
+    """Troca a senha do proprio usuario. Devolve '' se deu certo, ou a mensagem de erro."""
+    u = conn.execute("SELECT * FROM usuarios WHERE id=?", (usuario_id,)).fetchone()
+    if not u:
+        return "Usuário não encontrado."
+    if not verificar_senha(atual or "", u["senha_hash"], u["salt"]):
+        return "Senha atual incorreta."
+    nova = nova or ""
+    if len(nova) < 8:
+        return "A nova senha precisa ter pelo menos 8 caracteres."
+    if not (any(c.isdigit() for c in nova) and any(c.isalpha() for c in nova)):
+        return "Use letras e números na nova senha."
+    if nova == u["cpf"] or nova == atual:
+        return "A nova senha precisa ser diferente da atual e não pode ser o CPF."
+    h, salt = hash_senha(nova)
+    conn.execute("UPDATE usuarios SET senha_hash=?, salt=?, trocar_senha=0 WHERE id=?", (h, salt, usuario_id))
+    conn.commit()
+    return ""
+
+
+def bimestre_de_data(data_str):
+    """(ano, bimestre) de uma data AAAA-MM-DD, ou None."""
+    try:
+        d = date.fromisoformat(str(data_str or "")[:10])
+    except ValueError:
+        return None
+    return d.year, BIMESTRES[(d.month - 1) // 3]
+
+
+def bimestre_fechado(conn, escola_id, ano, bimestre):
+    return conn.execute(
+        "SELECT 1 FROM bimestres_fechados WHERE escola_id=? AND ano=? AND bimestre=?",
+        (escola_id, ano, bimestre)).fetchone() is not None
+
+
+def bimestres_status(conn, escola_id, ano):
+    fechados = {r["bimestre"]: r for r in conn.execute(
+        "SELECT * FROM bimestres_fechados WHERE escola_id=? AND ano=?", (escola_id, ano)).fetchall()}
+    return {b: fechados.get(b) for b in BIMESTRES}
+
+
+def fechar_bimestre(conn, escola_id, usuario_id, ano, bimestre, fechar=True):
+    try:
+        ano = int(ano)
+    except (TypeError, ValueError):
+        return False
+    if bimestre not in BIMESTRES:
+        return False
+    if fechar:
+        conn.execute(
+            "INSERT OR IGNORE INTO bimestres_fechados (escola_id, ano, bimestre, fechado_por) VALUES (?,?,?,?)",
+            (escola_id, ano, bimestre, usuario_id))
+    else:
+        conn.execute("DELETE FROM bimestres_fechados WHERE escola_id=? AND ano=? AND bimestre=?",
+                     (escola_id, ano, bimestre))
+    conn.commit()
+    return True
+
+
+def mensagem_bloqueio(conn, escola_id, data=None, bimestre=None):
+    """Mensagem se o registro cai em bimestre fechado (data ou bimestre do ano ativo); senao None."""
+    cfg = ano_ativo(conn, escola_id)
+    ano = cfg["ano"] if cfg else config.ANO_LETIVO
+    alvo = bimestre_de_data(data) if data else None
+    if alvo and bimestre_fechado(conn, escola_id, alvo[0], alvo[1]):
+        return (f"{alvo[1]} fechado pela gestão: os registros deste período ficam somente leitura. "
+                "Procure a coordenação para reabrir.")
+    if bimestre and bimestre_fechado(conn, escola_id, ano, bimestre):
+        return (f"{bimestre} fechado pela gestão: os registros deste período ficam somente leitura. "
+                "Procure a coordenação para reabrir.")
+    return None
+
+
+def aviso_bimestres(conn, escola_id):
+    """Texto de aviso para o cabecalho das telas quando ha bimestres fechados no ano ativo."""
+    cfg = ano_ativo(conn, escola_id)
+    if not cfg:
+        return None
+    fechados = [b for b, info in bimestres_status(conn, escola_id, cfg["ano"]).items() if info]
+    if not fechados:
+        return None
+    return ("Bimestre(s) fechado(s) pela gestão: " + ", ".join(fechados) +
+            ". Os registros desses períodos ficam somente leitura.")
 
 
 # ------------------------- consultas (sempre com escola_id) -------------------------

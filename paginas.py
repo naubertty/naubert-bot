@@ -2,6 +2,8 @@
 import calendar as _calendario
 import html
 from datetime import date as _date
+
+import config
 from tema import CSS_TEMA, ICONES, JS_TEMA
 
 def e(valor):
@@ -201,6 +203,39 @@ def _links_nav(p, itens, ativo):
         for slug, rot, ic in itens)
 
 
+def _aviso(ctx):
+    if not ctx.get("aviso"):
+        return ""
+    return ('<div class="erro" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d">'
+            '🔒 ' + e(ctx["aviso"]) + '</div>')
+
+
+def _bloco_bimestres(ctx, status):
+    p = ctx["prefixo"]
+    ano = ctx.get("ano", config.ANO_LETIVO)
+    linhas = ""
+    for bim, info in status.items():
+        if info:
+            situacao = '<span class="tag tag-vermelha">Fechado</span>'
+            detalhe = "fechado em " + e(info["fechado_em"])
+            acao, rotulo, classe = "reabrir", "Reabrir", "btn-sec"
+        else:
+            situacao = '<span class="tag">Aberto</span>'
+            detalhe = ""
+            acao, rotulo, classe = "fechar", "Fechar bimestre", "btn-sec"
+        form = (f'<form method="post" action="{p}/bimestres/alterar" style="display:inline">'
+                f'<input type="hidden" name="csrf" value="{e(ctx["csrf"])}">'
+                f'<input type="hidden" name="ano" value="{ano}">'
+                f'<input type="hidden" name="bimestre" value="{e(bim)}">'
+                f'<input type="hidden" name="acao" value="{acao}">'
+                f'<button type="submit" class="{classe}">{rotulo}</button></form>')
+        linhas += f"<tr><td><b>{e(bim)}</b></td><td>{situacao}</td><td>{detalhe}</td><td>{form}</td></tr>"
+    return ('<div class="caixa"><h2>🔒 Fechamento de bimestres — ' + str(ano) + '</h2>'
+            '<p class="sub">Com o bimestre fechado, diário, aulas, notas e planejamento daquele período ficam somente '
+            'leitura. Só a coordenação ou a gestão reabre.</p>'
+            '<table><tr><th>Bimestre</th><th>Situação</th><th></th><th></th></tr>' + linhas + '</table></div>')
+
+
 def layout(titulo, ctx, conteudo, ativo="dashboard"):
     p = ctx["prefixo"]
     u = ctx["usuario"]
@@ -224,40 +259,7 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
 <div class="dir"><a href="{p}/comunicados" title="Comunicados">🔔</a>
 <div style="text-align:right;line-height:1.15"><b style="font-size:13px">{e(u['nome'])}</b><br><small style="color:#7b8aa0">{e(u['papel'])}</small></div>
 <div class="avatar">{e(ini)}</div></div></div>
-<div class="conteudo">{conteudo}</div></main>{SCRIPT_TOKEN}{JS_TEMA}</body></html>"""
-
-
-def pagina_login(escolas_lista, slug_sel="", erro=""):
-    principal = next((x for x in escolas_lista if x["slug"] == "escola-paroquial-padre-pio"),
-                     escolas_lista[0] if escolas_lista else None)
-    slug_efetivo = slug_sel or (principal["slug"] if principal else "")
-    opcoes = "".join(f'<option value="{e(x["slug"])}" {"selected" if x["slug"]==slug_efetivo else ""}>{e(x["nome"])}</option>' for x in escolas_lista)
-    nome_principal = principal["nome"] if principal else "ESCOLA PAROQUIAL PADRE PIO"
-    botoes_demo = ""
-    for chave, nome, slug, cpf, senha, rotulo in LOGIN_DEMO:
-        # Link direto (GET /login-demo/<perfil>): entra na hora, sem POST de formulario.
-        botoes_demo += f"""<a class="btn btn-demo" href="/login-demo/{e(chave)}">{e(rotulo)}<small>CPF fictício {e(cpf)} · clique e entre direto no dashboard</small></a>"""
-    return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Entrar · Professor Online</title><style>{CSS}</style></head><body>
-<div class="login-wrap"><div class="login-lado">
-<span class="selo-demo">🧪 AMBIENTE FICTÍCIO DE DEMONSTRAÇÃO</span>
-<div style="font-size:44px;margin-bottom:8px">🎓</div>
-<h1>Professor Online</h1>
-<p>Diário de Classe Digital — Secretaria Municipal de Educação de Lago Verde/MA.<br><br>
-Escola principal desta demonstração: <b>{e(nome_principal)}</b>.<br><br>
-As escolas da rede trabalham <b>simultaneamente no mesmo sistema</b>, cada uma com seus dados isolados: turmas, planos de aula, notas, faltas e comunicados.</p>
-<p style="margin-top:22px;font-size:13px;opacity:.85">Nomes, CPFs, alunos e notas desta tela são <b>totalmente fictícios</b>, criados só para testar o sistema.</p></div>
-<div class="login-form"><div class="caixa"><h2>Entrar no Diário de Classe</h2><p class="sub">Informe a escola, o CPF e a senha.</p>
-{"<div class='erro'>"+e(erro)+"</div>" if erro else ""}
-<form method="post" action="/login">
-<label>Escola</label><select name="escola_slug" required>{opcoes}</select>
-<label>CPF</label><input name="cpf" inputmode="numeric" autocomplete="username" required placeholder="Somente números">
-<label>Senha</label><input name="senha" type="password" autocomplete="current-password" required>
-<div style="margin-top:18px"><button type="submit" style="width:100%">Entrar</button></div></form>
-<p style="margin-top:12px;font-size:13px;color:#6b7280;text-align:center">Problemas para acessar? (fictício) — no sistema real, contate a Secretaria.</p>
-<div class="demo"><b>⚠ Login fictício — clique em um perfil para testar sem digitar:</b>{botoes_demo}
-<span style="color:#92400e">Ou digite: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</span></div>
-</div></div></div></body></html>"""
+<div class="conteudo">{_aviso(ctx)}{conteudo}</div></main>{SCRIPT_TOKEN}{JS_TEMA}</body></html>"""
 
 
 def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None):
@@ -267,7 +269,7 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
     turma_cards = "".join(f"""
       <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
       <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small>
-      <div class="turma-meta"><span>👥 {cont_turmas.get(t['id'], 0)} alunos</span><span>📖 Ano 2026</span></div>
+      <div class="turma-meta"><span>👥 {cont_turmas.get(t['id'], 0)} alunos</span><span>📖 Ano {ctx.get("ano", config.ANO_LETIVO)}</span></div>
       <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">👥 Alunos</a></div></div>"""
         for t in turmas_lista) or "<p>Nenhuma turma.</p>"
     # desempenho por turma (media de notas + frequencia), estilo painel de turma dos sistemas escolares
@@ -301,7 +303,7 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
                      f"<p class='sub'>Alertas calculados dos lançamentos desta escola</p><ul class='alerta-lista'>"
                      + "".join(f"<li>{a}</li>" for a in alertas) + "</ul></div>") if alertas else ""
     conteudo = f"""
-    <section class="hero-escola"><span class="icone-azul">🏫</span><div><h2>{e(esc_nome)}</h2><p>Escola ativa · Secretaria Municipal de Educação de Lago Verde/MA · dados isolados por escola</p></div><span class="ano">Ano letivo 2026 · ambiente fictício</span></section>
+    <section class="hero-escola"><span class="icone-azul">🏫</span><div><h2>{e(esc_nome)}</h2><p>Escola ativa · Secretaria Municipal de Educação de {e(config.MUNICIPIO)} · dados isolados por escola</p></div><span class="ano">Ano letivo {ctx.get("ano", config.ANO_LETIVO)}</span></section>
     <div class="cards-topo">
       <div class="card-stat"><div class="stat-topo"><div><small>Turmas</small><div class="num">{resumo['turmas']}</div><span>turmas atribuídas a você</span></div><span class="icone-azul">👥</span></div></div>
       <div class="card-stat"><div class="stat-topo"><div><small>Alunos</small><div class="num">{resumo['alunos']}</div><span>alunos nas suas turmas</span></div><span class="icone-azul">🎒</span></div></div>
@@ -403,7 +405,7 @@ def pagina_turmas(ctx, turmas_lista, contagens):
     cards = "".join(f"""
       <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
       <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small>
-      <div class="turma-meta"><span>👥 {contagens.get(t['id'], 0)} alunos</span><span>📖 Ano 2026</span></div>
+      <div class="turma-meta"><span>👥 {contagens.get(t['id'], 0)} alunos</span><span>📖 Ano {ctx.get("ano", config.ANO_LETIVO)}</span></div>
       <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">🕘 Horário / alunos</a></div></div>"""
         for t in turmas_lista) or '<div class="caixa empty"><div class="vazio-icone">👥</div>Nenhuma turma atribuída nesta escola.</div>'
     conteudo = f"""<div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
@@ -589,7 +591,7 @@ def pagina_boletim(ctx, turmas_lista, turma_sel, linhas):
                  f"<td><b>{fmt(l['media'])}</b><br><small style='color:#6b7280'>{discs}</small></td>"
                  f"<td>{tag_situacao(l['situacao'])}</td></tr>")
     conteudo = f"""
-    <div class="caixa"><h2>🎓 Boletim da turma</h2><p class="sub">Médias por disciplina, faltas e situação (regra fictícia: média ≥ 6,0 aprovado · 4,0–5,9 recuperação · frequência &lt; 75% = risco por faltas). Clique no aluno para o detalhe.</p>
+    <div class="caixa"><h2>🎓 Boletim da turma</h2><p class="sub">Médias por disciplina, faltas e situação (regra de referência, ajustável em db.py: média ≥ 6,0 aprovado · 4,0–5,9 recuperação · frequência &lt; 75% = risco por faltas). Clique no aluno para o detalhe.</p>
     {"<div class='ok'>"+e(ctx.pop('msg',''))+"</div>" if ctx.get('msg') else ""}
     <form method="get" action="{p}/boletim" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
       <div style="flex:2;min-width:220px"><label>Turma</label><select name="turma_id">{opcoes}</select></div>
@@ -913,7 +915,8 @@ def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, au
         except Exception:
             inicio, fim = _date(ano, 2, 3), _date(ano, 12, 17)
     else:
-        ano, inicio, fim = 2026, _date(2026, 2, 9), _date(2026, 12, 18)
+        ano = config.ANO_LETIVO
+        inicio, fim = _date(ano, 2, 1), _date(ano, 12, 15)
     pascoa = _pascoa(ano)
     feriados = {}
     for (m, d, nome) in [(1, 1, "Confraternização Universal"), (4, 21, "Tiradentes"), (5, 1, "Dia do Trabalho"),
@@ -1013,7 +1016,7 @@ def pagina_batepapo(ctx):
         <div class="search-box" style="margin:16px 0"><span>🔎</span><input placeholder="Buscar conversa..."></div>
         <div class="conversa"><span class="conv-icone">🏫</span><div style="flex:1"><b style="font-size:13px">{esc}</b><br><small style="color:#7b8aa0">Sem mensagens</small></div><small style="color:#7b8aa0">demo</small></div>
         <div class="conversa"><span class="conv-icone">#</span><div style="flex:1"><b style="font-size:13px">Geral</b><br><small style="color:#7b8aa0">Sem mensagens</small></div><small style="color:#7b8aa0">demo</small></div>
-        <p style="font-size:12px;color:#7b8aa0;line-height:1.6;margin-top:18px">Ambiente fictício: as conversas são separadas por escola. O envio em tempo real entra numa próxima etapa.</p></div>
+        <p style="font-size:12px;color:#7b8aa0;line-height:1.6;margin-top:18px">As conversas são separadas por escola. O envio em tempo real entra numa próxima etapa.</p></div>
       <div class="chat-vazio"><div style="font-size:52px;opacity:.35">💬</div><p style="margin-top:12px">Selecione uma conversa para começar</p></div>
     </div>"""
     return layout("Bate-Papo", ctx, conteudo, "batepapo")
@@ -1071,12 +1074,12 @@ def pagina_importar(ctx, resultado=None):
     <form method="post" action="{ctx['prefixo']}/importar"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
     <label>Arquivo CSV exportado (escolhe e cola o conteúdo)</label>
     <input type="file" accept=".csv,.txt" onchange="const f=this.files[0]; if(f){{const r=new FileReader(); r.onload=()=>document.getElementById('csv').value=r.result; r.readAsText(f);}}">
-    <label>Conteúdo CSV</label><textarea id="csv" name="csv" rows="8" required placeholder="nome;matricula;turma&#10;Maria Silva;2026001;1º ANO A MATUTINO"></textarea>
+    <label>Conteúdo CSV</label><textarea id="csv" name="csv" rows="8" required placeholder="nome;matricula;turma&#10;Maria Silva;2027001;1º ANO A MATUTINO"></textarea>
     <p style="margin-top:14px"><button type="submit">Importar para esta escola</button></p></form></div>"""
     return layout("Importar do EduGestão", ctx, conteudo, "importar")
 
 
-def pagina_ano_letivo(ctx, anos, msg=""):
+def pagina_ano_letivo(ctx, anos, msg="", bimestres=None):
     p = ctx["prefixo"]
     linhas = ""
     for a in anos:
@@ -1099,6 +1102,7 @@ def pagina_ano_letivo(ctx, anos, msg=""):
       <div><label>Fim das aulas *</label><input type="date" name="fim" required></div>
       <div><label>Virada de ano</label><select name="clonar"><option value="">Não clonar turmas</option><option value="1">Clonar turmas/alunos do ano anterior</option></select></div>
     </div><p style="margin-top:14px"><button type="submit">Salvar ano letivo</button></p></form></div>"""
+    conteudo += _bloco_bimestres(ctx, bimestres or {})
     return layout("Ano Letivo", ctx, conteudo, "ano-letivo")
 
 
@@ -1147,38 +1151,34 @@ def _cpf_fmt(cpf):
     return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
 
 
-def pagina_perfil(ctx):
+def pagina_perfil(ctx, msg="", erro=""):
     u = ctx["usuario"]
-    ini = "".join(x[0] for x in u["nome"].split()[:2]).upper()
-    papel = "Professor" if u["papel"] == "professor" else "Gestor da rede"
+    papel_nome = {"professor": "Professor(a)", "coordenador": "Coordenação pedagógica",
+                  "gestor": "Gestão da rede"}.get(u["papel"], u["papel"])
+    aviso_troca = ('<div class="erro">Você entrou com uma senha provisória. Crie uma nova senha para continuar.</div>'
+                   if ctx.get("trocar_senha") else "")
+    bloco_msg = f"<div class='ok'>{e(msg)}</div>" if msg else ""
+    bloco_erro = f"<div class='erro'>{e(erro)}</div>" if erro else ""
     conteudo = f"""
-    <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
-      <h2 style="font-size:22px;color:#102a4c">Meu Perfil</h2><span class="tag">Ambiente fictício de demonstração</span></div>
-    <div class="perfil-grid">
-      <div>
-        <div class="caixa"><h2>👤 Informações Pessoais</h2><p class="sub">Seus dados de identificação (fictícios nesta demonstração)</p>
-          <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><div><span class="avatar perfil-avatar">{e(ini)}</span><br><span class="tag">Foto demo</span></div>
-          <div style="flex:1;min-width:230px"><label>Nome Completo *</label><div class="campo-falso">{e(u['nome'])}</div></div></div>
-          <div class="form-grid">
-            <div><label>CPF (Login) 🔒</label><div class="campo-falso">{e(_cpf_fmt(u['cpf']))}</div><small style="color:#7b8aa0">Não pode ser alterado</small></div>
-            <div><label>Data de Nascimento</label><div class="campo-falso">Não informado</div></div>
-            <div><label>Celular</label><div class="campo-falso">(00) 00000-0000</div></div>
-            <div><label>E-mail pessoal (recuperação de senha)</label><div class="campo-falso">usuario.demo@escola.local</div></div>
-          </div></div>
-        <div class="caixa"><h2>📍 Endereço</h2><p class="sub">Endereço de residência — não preenchido neste perfil fictício</p>
-          <div class="form-grid"><div><label>CEP</label><div class="campo-falso">65705-000</div></div><div><label>Cidade</label><div class="campo-falso">Lago Verde</div></div>
-          <div><label>Estado</label><div class="campo-falso">Maranhão</div></div><div><label>Bairro</label><div class="campo-falso">Não informado</div></div></div></div>
-      </div>
-      <div>
-        <div class="caixa"><h2>🔒 Alterar Senha</h2><p class="sub">Defina uma nova senha para sua conta</p>
-          <div class="ok">Neste ambiente fictício, as senhas demo são <b>prof123</b> (professores) e <b>admin123</b> (gestora). A troca real de senha entra com os usuários oficiais da rede.</div>
-          <label>Senha Atual</label><div class="campo-falso">••••••••</div>
-          <div class="form-grid"><div><label>Nova Senha</label><div class="campo-falso">Mín. 8 caracteres</div></div><div><label>Confirmar Nova Senha</label><div class="campo-falso">Repita a nova senha</div></div></div>
-          <p style="font-size:12px;color:#7b8aa0;line-height:1.8;margin-top:12px">× Mín. 8 caracteres &nbsp; × Minúscula &nbsp; × Maiúscula &nbsp; × Número &nbsp; × Símbolo &nbsp; × Senhas conferem</p></div>
-        <div class="caixa"><h2>🛡 Informações da Conta</h2><p class="sub">Dados gerenciados pelo administrador</p>
-          <label>Perfis de Acesso</label><span class="tag">{e(papel)}</span>
-          <label>Escola ativa</label><div class="campo-falso">{e(ctx['escola']['nome'])}</div>
-          <label>Município</label><div class="campo-falso">{e(ctx['escola']['municipio'])}</div></div>
-      </div>
-    </div>"""
+    <h2 style="font-size:22px;color:#102a4c;margin-bottom:18px">Meu Perfil</h2>
+    {bloco_msg}{bloco_erro}
+    <div class="caixa"><h2>👤 Meus dados</h2><p class="sub">Dados de acesso ao sistema</p>
+      <div class="form-grid">
+        <div><label>Nome</label><div class="campo-falso">{e(u['nome'])}</div></div>
+        <div><label>CPF (login)</label><div class="campo-falso">{e(_cpf_fmt(u['cpf']))}</div></div>
+        <div><label>Perfil</label><div class="campo-falso">{e(papel_nome)}</div></div>
+        <div><label>Escola</label><div class="campo-falso">{e(ctx['escola']['nome'])} · {e(ctx['escola']['municipio'])}</div></div>
+      </div></div>
+    <div class="caixa"><h2>🔒 Alterar senha</h2>
+      <p class="sub">Mínimo de 8 caracteres, com letras e números. A nova senha não pode ser o seu CPF.</p>
+      {aviso_troca}
+      <form method="post" action="{ctx['prefixo']}/perfil/senha">
+        <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+        <div class="form-grid">
+          <div class="form-cheio"><label>Senha atual</label><input type="password" name="senha_atual" required autocomplete="current-password"></div>
+          <div><label>Nova senha</label><input type="password" name="nova_senha" required minlength="8" autocomplete="new-password"></div>
+          <div><label>Confirmar nova senha</label><input type="password" name="confirmar_senha" required minlength="8" autocomplete="new-password"></div>
+        </div>
+        <p style="margin-top:14px"><button type="submit">Salvar nova senha</button></p>
+      </form></div>"""
     return layout("Meu Perfil", ctx, conteudo, "perfil")

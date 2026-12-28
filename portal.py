@@ -4,11 +4,13 @@ Fica fora do `paginas.py` (area logada) para a raiz do site (`/`) mostrar a
 pagina institucional da escola sem exigir sessao, e o `/login` usar um
 cartao simples no mesmo padrao visual do restante do sistema.
 """
+import config
 import paginas
 from paginas import e
 from tema import ICONES
 
-NOME = "Escola Paroquial Padre Pio"
+NOME = config.NOME_ESCOLA
+SIGLA = "".join(p[0] for p in NOME.split()[:2]).upper() or "ES"
 
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,sans-serif}
@@ -50,6 +52,10 @@ def _doc(titulo, corpo):
             f'<title>{e(titulo)} · {NOME}</title><style>{CSS}</style></head><body>{corpo}</body></html>')
 
 
+AVISO_DEMO_RODAPE = (" Ambiente de demonstração — nomes, CPFs, alunos e notas são dados de exemplo."
+                     if config.MODO_DEMO else "")
+
+
 def pagina_inicio():
     modulos = "".join(f"<div>{ICONES[i]}<h3>{t}</h3><p>{d}</p></div>" for i, t, d in [
         ("diario", "Diário de classe", "Frequência, faltas justificadas e conteúdo ministrado de cada aula."),
@@ -61,26 +67,35 @@ def pagina_inicio():
     pilulas = "".join(f"<span>{x}</span>" for x in ("Gestão", "Secretaria", "Coordenação", "Professor", "Alunos e famílias"))
     return _doc("Início", f"""<header><div class="marca">{NOME}<small>Diário de Classe Digital</small></div>
 <a href="#modulos">Módulos</a><a href="#contato">Contato</a><a class="btn" href="/login">Entrar</a></header>
-<section><div class="faixa"><div class="selo">PP</div><div><h1>{NOME}</h1><p>Diário de Classe Digital</p></div></div>
+<section><div class="faixa"><div class="selo">{SIGLA}</div><div><h1>{NOME}</h1><p>Diário de Classe Digital</p></div></div>
 <p class="lema">Diário de classe digital para a rotina da escola: planejamento, frequência, conteúdo das aulas, notas e boletim conectados para gestão, coordenação, professores, alunos e famílias.</p>
 <a class="btn" href="/login">Acessar o sistema</a><div class="pilulas">{pilulas}</div></section>
 <section id="modulos"><h2>Módulos do sistema</h2><div class="modulos">{modulos}</div></section>
-<footer id="contato"><p>Dúvidas ou problemas de acesso: procure a gestão da escola.<br>Ambiente fictício de demonstração — nomes, CPFs, alunos e notas são dados de exemplo.</p></footer>""")
+<footer id="contato"><p>Dúvidas ou problemas de acesso: procure a gestão da escola.{AVISO_DEMO_RODAPE}</p></footer>""")
+
+
+def demos_html(_escolas):
+    return "".join(f'<a href="/login-demo/{c}">{e(r)}</a>' for c, *_, r in paginas.LOGIN_DEMO)
 
 
 def pagina_login(escolas_lista, slug_sel="", erro=""):
-    slug_sel = slug_sel or "escola-paroquial-padre-pio"
+    tag_demo = '<span class="demo-aviso">Ambiente fictício de demonstração</span>' if config.MODO_DEMO else ""
+    bloco_demo = ""
+    if config.MODO_DEMO:
+        bloco_demo = ("<details><summary>Acesso de demonstração (dados fictícios)</summary>" + demos_html(escolas_lista)
+                      + '<p style="margin-top:10px">Senhas: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</p></details>')
+    slug_sel = slug_sel or config.ESCOLA_SLUG
     opcoes = "".join(f'<option value="{e(x["slug"])}"{" selected" if x["slug"] == slug_sel else ""}>{e(x["nome"])}</option>' for x in escolas_lista)
     demos = "".join(f'<a href="/login-demo/{c}">{e(r)}</a>' for c, *_, r in paginas.LOGIN_DEMO)
     aviso = f'<p class="erro">{e(erro)}</p>' if erro else ""
-    return _doc("Entrar", f"""<div class="centro"><div class="cartao"><div class="selo">PP</div><h1>Diário de Classe</h1>
-<p class="sub">{NOME}</p><span class="demo-aviso">Ambiente fictício de demonstração</span>{aviso}<form method="post" action="/login">
+    return _doc("Entrar", f"""<div class="centro"><div class="cartao"><div class="selo">{SIGLA}</div><h1>Diário de Classe</h1>
+<p class="sub">{NOME}</p>{tag_demo}{aviso}<form method="post" action="/login">
 <label for="escola">Escola</label><select id="escola" name="escola_slug">{opcoes}</select>
 <label for="cpf">CPF</label><input id="cpf" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" required>
 <label for="senha">Senha</label><div class="senha"><input id="senha" name="senha" type="password" required><button type="button" id="ver">Mostrar</button></div>
 <button class="entrar">Entrar</button></form>
 <details><summary>Esqueci minha senha</summary>Peça à gestão da escola para redefinir.</details>
-<details><summary>Acesso de demonstração (dados fictícios)</summary>{demos}<p style="margin-top:10px">Senhas: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</p></details>
+{bloco_demo}
 <p class="sub" style="margin-top:16px"><a href="/">Voltar ao início</a></p></div></div>
 <script>var c=document.getElementById('cpf'),s=document.getElementById('senha'),v=document.getElementById('ver');
 c.oninput=function(){{c.value=c.value.replace(/\\D/g,'').slice(0,11).replace(/(\\d{{3}})(\\d)/,'$1.$2').replace(/(\\d{{3}})(\\d)/,'$1.$2').replace(/(\\d{{3}})(\\d{{1,2}})$/,'$1-$2')}};

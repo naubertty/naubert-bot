@@ -14,13 +14,42 @@ import json
 import os
 import re
 import secrets
+import threading
+import time
 import urllib.parse
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import config
 import db
 import paginas
 import portal
+
+# Protecao contra forca bruta de senha (em memoria: zera ao reiniciar o servidor).
+_LOCK_FALHAS = threading.Lock()
+_FALHAS = {}
+LIMITE_FALHAS_CPF = 5
+LIMITE_FALHAS_IP = 30
+JANELA_FALHAS = 15 * 60
+
+
+def _muitas_falhas(chave, limite):
+    agora = time.time()
+    with _LOCK_FALHAS:
+        recentes = [t for t in _FALHAS.get(chave, []) if agora - t < JANELA_FALHAS]
+        _FALHAS[chave] = recentes
+        return len(recentes) >= limite
+
+
+def _registrar_falha(chave):
+    with _LOCK_FALHAS:
+        _FALHAS.setdefault(chave, []).append(time.time())
+
+
+def _limpar_falhas(chave):
+    with _LOCK_FALHAS:
+        _FALHAS.pop(chave, None)
+
 
 
 def slug_do_host(host, conn):
@@ -46,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         if not tok:
             return None
         row = conn.execute(
-            """SELECT s.csrf, s.escola_id, u.id uid, u.nome, u.cpf, u.papel, u.escola_id dono
+            """SELECT s.csrf, s.escola_id, u.id uid, u.nome, u.cpf, u.papel, u.escola_id dono, u.trocar_senha
                FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token=?""", (tok,)
         ).fetchone()
         return row
@@ -159,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
                 slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
                 return self._enviar(portal.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
 
-            if rota.startswith("login-demo/"):
+            if config.MODO_DEMO and rota.startswith("login-demo/"):
                 # Login ficticio DIRETO (1 clique, sem formulario): perfis demo conhecidos.
                 perfis_demo = {
                     "maria": ("11111111111", "prof123", "escola-paroquial-padre-pio"),
@@ -191,6 +220,13 @@ class Handler(BaseHTTPRequestHandler):
             ctx = self._ctx(conn, sessao, escola, prefixo)
             eid, pid = escola["id"], self._professor_id(sessao)
             hoje = date.today().isoformat()
+            cfg_ano = db.ano_ativo(conn, eid)
+            ctx["ano"] = cfg_ano["ano"] if cfg_ano else config.ANO_LETIVO
+            ctx["aviso"] = db.aviso_bimestres(conn, eid)
+            ctx["trocar_senha"] = bool(sessao["trocar_senha"])
+            if sessao["trocar_senha"] and rota not in ("perfil", "sair"):
+                return self._redirect(f"{prefixo}/perfil?erro=" + urllib.parse.quote(
+                    "Troque sua senha provisória para continuar."))
 
             if rota == "sair":
                 tok_sair = query.get("s") or self._cookies().get("sessao", "")
@@ -367,7 +403,8 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "ano-letivo":
                 if sessao["papel"] not in ("coordenador", "gestor"):
                     return self._enviar("Apenas coordenação/gestão configuram o ano letivo.", status=403)
-                return self._enviar(paginas.pagina_ano_letivo(ctx, db.listar_anos(conn, eid), query.get("msg", "")))
+                return self._enviar(paginas.pagina_ano_letivo(ctx, db.listar_anos(conn, eid), query.get("msg", ""),
+                                                              db.bimestres_status(conn, eid, ctx["ano"])))
 
             if rota == "usuarios":
                 if sessao["papel"] not in ("coordenador", "gestor"):
@@ -380,7 +417,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(paginas.pagina_auditoria(ctx, db.listar_auditoria(conn, eid)))
 
             if rota == "perfil":
-                return self._enviar(paginas.pagina_perfil(ctx))
+                return self._enviar(paginas.pagina_perfil(ctx, query.get("msg", ""), query.get("erro", "")))
 
             return self._enviar("Pagina nao encontrada.", status=404)
         finally:
@@ -431,10 +468,19 @@ class Handler(BaseHTTPRequestHandler):
 
             if rota == "login":
                 erro = "CPF, senha ou escola invalidos."
+                cpf_form = re.sub(r"\D", "", form.get("cpf", ""))
+                ip = self.client_address[0]
+                destino_login = (prefixo + "/login") if prefixo else "/login"
+                if _muitas_falhas("cpf:" + cpf_form, LIMITE_FALHAS_CPF) or _muitas_falhas("ip:" + ip, LIMITE_FALHAS_IP):
+                    return self._redirect(destino_login + "?erro=" + urllib.parse.quote(
+                        "Muitas tentativas. Aguarde 15 minutos e tente de novo."))
                 resultado = self._entrar(conn, form.get("cpf", ""), form.get("senha", ""), form.get("escola_slug", ""), prefixo)
                 if resultado is not None:
+                    _limpar_falhas("cpf:" + cpf_form)
                     return resultado
-                return self._redirect((prefixo + "/login") if prefixo else "/login?erro=" + urllib.parse.quote(erro))
+                _registrar_falha("cpf:" + cpf_form)
+                _registrar_falha("ip:" + ip)
+                return self._redirect(destino_login + "?erro=" + urllib.parse.quote(erro))
 
             sessao = self._sessao(conn, self._token_url)
             if not sessao:
@@ -442,6 +488,25 @@ class Handler(BaseHTTPRequestHandler):
             if not secrets.compare_digest(form.get("csrf", ""), sessao["csrf"]):
                 return self._enviar("Token invalido. Volte e tente de novo.", status=400)
             eid = sessao["escola_id"]
+            if sessao["trocar_senha"] and rota != "perfil/senha":
+                return self._redirect(f"{prefixo}/perfil?erro=" + urllib.parse.quote(
+                    "Troque sua senha provisória para continuar."))
+            # Bimestre fechado pela gestao: gravacoes desse periodo ficam bloqueadas.
+            bloqueio = None
+            if rota in ("diario/aula", "diario/salvar"):
+                bloqueio = db.mensagem_bloqueio(conn, eid, data=form.get("data") or date.today().isoformat())
+            elif rota == "planejamento/salvar":
+                bloqueio = db.mensagem_bloqueio(conn, eid, data=form.get("data_aula"))
+            elif rota == "planejamento/parecer":
+                pl_b = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0))
+                bloqueio = db.mensagem_bloqueio(conn, eid, data=pl_b["data_aula"]) if pl_b else None
+            elif rota == "notas/criar":
+                bloqueio = db.mensagem_bloqueio(conn, eid, bimestre=form.get("bimestre"))
+            elif rota == "notas/salvar":
+                av_b = db.avaliacao_por_id(conn, eid, int(form.get("avaliacao_id") or 0))
+                bloqueio = db.mensagem_bloqueio(conn, eid, bimestre=av_b["bimestre"]) if av_b else None
+            if bloqueio:
+                return self._redirect(f"{prefixo}/{rota.split('/')[0]}?msg=" + urllib.parse.quote(bloqueio))
 
             if rota == "diario/aula":
                 if sessao["papel"] == "professor":
@@ -569,6 +634,29 @@ class Handler(BaseHTTPRequestHandler):
                     db.auditar(conn, eid, sessao["uid"], "ano letivo ativado", f"ano_id {form.get('ano_id')}")
                 return self._redirect(f"{prefixo}/ano-letivo?msg=" + urllib.parse.quote("Ano letivo ativado: ele passa a ser o ano corrente da escola." if ok else "Ano não encontrado."))
 
+            if rota == "perfil/senha":
+                nova, confirmacao = form.get("nova_senha", ""), form.get("confirmar_senha", "")
+                if nova != confirmacao:
+                    return self._redirect(f"{prefixo}/perfil?erro=" + urllib.parse.quote(
+                        "A confirmação não confere com a nova senha."))
+                erro_senha = db.trocar_senha(conn, sessao["uid"], form.get("senha_atual", ""), nova)
+                if erro_senha:
+                    return self._redirect(f"{prefixo}/perfil?erro=" + urllib.parse.quote(erro_senha))
+                db.auditar(conn, eid, sessao["uid"], "senha alterada", "troca pelo proprio usuario")
+                return self._redirect(f"{prefixo}/dashboard?msg=" + urllib.parse.quote("Senha alterada com sucesso."))
+
+            if rota == "bimestres/alterar":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão fecham ou reabrem bimestres.", status=403)
+                fechar = form.get("acao") == "fechar"
+                ok_b = db.fechar_bimestre(conn, eid, sessao["uid"], form.get("ano"), form.get("bimestre", ""), fechar)
+                if ok_b:
+                    db.auditar(conn, eid, sessao["uid"], "bimestre fechado" if fechar else "bimestre reaberto",
+                               f"{form.get('bimestre')} de {form.get('ano')}")
+                msg_b = ("Bimestre fechado: registros do período ficam somente leitura." if fechar
+                         else "Bimestre reaberto: registros do período liberados para edição.") if ok_b else "Bimestre inválido."
+                return self._redirect(f"{prefixo}/ano-letivo?msg=" + urllib.parse.quote(msg_b))
+
             if rota == "usuarios/criar":
                 if sessao["papel"] not in ("coordenador", "gestor"):
                     return self._enviar("Apenas coordenação/gestão gerenciam usuários.", status=403)
@@ -600,8 +688,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    for aviso in config.validar():
+        print("Aviso de configuracao:", aviso)
     db.init_db()
     porta = int(os.environ.get("PORT", "8000"))
-    print(f"Professor Online multi-escola em http://0.0.0.0:{porta}")
-    print("Escolas: /e/escola-paroquial-padre-pio/ e /e/escola-exemplo/ (ou subdominios em producao)")
+    print(f"Professor Online em http://0.0.0.0:{porta} · {config.NOME_ESCOLA} · ano {config.ANO_LETIVO}"
+          f" · {'DEMONSTRACAO' if config.MODO_DEMO else 'producao'}")
     ThreadingHTTPServer(("0.0.0.0", porta), Handler).serve_forever()

@@ -29,10 +29,44 @@ escola-exemplo.seusite.com ─────────────┘        fil
 4. Usuário **gestor da rede** (`escola_id` nulo) escolhe a escola no login e
    enxerga qualquer uma da rede — útil para a secretaria municipal.
 
+## Implantação para o ano letivo de 2027 (escola real)
+
+O padrão agora é **produção**: sem logins de demonstração e sem dados fictícios.
+A demonstração só aparece com `MODO_DEMO=1`.
+
+| Variável | Para que serve | Padrão |
+|---|---|---|
+| `MODO_DEMO` | `1` liga a demonstração (logins fictícios e dados de exemplo) | `0` |
+| `ESCOLA_NOME` | Nome oficial da escola (tela de entrada, cabeçalho, relatórios) | `Escola Municipal` |
+| `MUNICIPIO` | Município mostrado nas telas | `Bacabal/MA` |
+| `ANO_LETIVO` | Ano letivo criado e ativado | `2027` |
+| `ANO_INICIO` / `ANO_FIM` | Período das aulas, usado no calendário | `2027-02-01` / `2027-12-15` |
+| `ADMIN_CPF` / `ADMIN_NOME` / `ADMIN_SENHA` | Primeiro acesso (coordenação), criado uma única vez | — |
+| `NAUBERT_DB` | Caminho do banco SQLite (em produção, use um disco persistente) | `data/app.db` |
+
+Passos:
+1. Defina as variáveis (ver `.env.example`). `ADMIN_SENHA` precisa ter 8 caracteres ou mais.
+2. Rode `python3 app.py`. Na primeira vez o sistema cria a escola, o ano letivo e o primeiro acesso.
+3. Entre com o `ADMIN_CPF`. O sistema **obriga a troca da senha** antes de liberar as demais telas.
+4. Em **Ano Letivo**, confira as datas e cadastre os usuários reais (**Usuários e acessos**). Contas novas também entram com senha provisória e precisam trocá-la.
+5. Ao fim de cada bimestre, a coordenação **fecha o bimestre** em **Ano Letivo**. Os registros desse período ficam somente leitura até a reabertura, com registro na auditoria.
+
+Segurança desta versão:
+- Após 5 senhas erradas para o mesmo CPF (ou 30 para o mesmo IP) em 15 minutos, o login fica bloqueado por esse período.
+  O contador fica na memória do servidor e zera ao reiniciar.
+- Troca de senha em **Meu Perfil**: mínimo de 8 caracteres, com letras e números, diferente do CPF.
+
+Testes: `python3 -m unittest discover -s tests -v`
+
+> Pendências antes de uso oficial: confirmar as datas do calendário 2027 com a SEMED, a regra de aprovação
+> e a forma de avaliação das etapas (a regra atual é nota 0–10, média 6,0), a LGPD (termo de uso e
+> política de acesso a dados de alunos) e backup do banco.
+
 ## Rodar (sem instalar nada — só Python 3.11+)
 
 ```bash
 python3 app.py            # PORT=8000 por padrão; banco criado em data/app.db
+MODO_DEMO=1 python3 app.py   # demonstração com dados fictícios
 ```
 
 Acesse **`/e/escola-paroquial-padre-pio/`** ou **`/e/escola-exemplo/`**
@@ -40,7 +74,7 @@ Acesse **`/e/escola-paroquial-padre-pio/`** ou **`/e/escola-exemplo/`**
 da demonstração é a **Escola Paroquial Padre Pio**; a outra escola continua
 no mesmo sistema para provar o isolamento simultâneo.
 
-### Usuários de demonstração (trocar antes de produção!)
+### Usuários de demonstração (somente com `MODO_DEMO=1`)
 
 | Escola | Usuário **fictício** | CPF | Senha |
 |---|---|---|---|

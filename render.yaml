@@ -1,7 +1,31 @@
+# Producao (escola real). Demonstracao: MODO_DEMO=1 (nao usar em escola).
+# Disco persistente: o SQLite fica em /var/data/app.db (sem disco, os dados somem a cada deploy).
 services:
   - type: web
     name: professor-online-padre-pio
     env: python
-    plan: free
+    plan: starter
     buildCommand: pip install -r requirements.txt
     startCommand: python3 app.py
+    healthCheckPath: /api/status
+    disk:
+      name: dados
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: MODO_DEMO
+        value: "0"
+      - key: NAUBERT_DB
+        value: /var/data/app.db
+      - key: ANO_LETIVO
+        value: "2027"
+      - key: MUNICIPIO
+        value: "Bacabal/MA"
+      - key: ESCOLA_NOME
+        sync: false
+      - key: ADMIN_CPF
+        sync: false
+      - key: ADMIN_NOME
+        sync: false
+      - key: ADMIN_SENHA
+        sync: false
