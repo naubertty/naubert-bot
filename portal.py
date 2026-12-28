@@ -30,6 +30,7 @@ CSS_PORTAL = """
 .login-card{width:min(420px,100%);background:#fff;border:1px solid #e5eaf2;border-radius:18px;padding:30px 30px 24px;box-shadow:0 18px 40px rgba(15,23,42,.08);text-align:center}
 .login-logo{width:56px;height:56px;border-radius:14px;background:#e8f1fb;color:var(--brand);display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}
 .login-logo .svg{width:26px;height:26px}
+.login-logo-img{width:84px;height:84px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 14px}
 .login-card h1{font-size:22px;color:#0f172a;margin:0}
 .login-sub{font-size:13px;color:#64748b;margin:6px 0 18px}
 .login-form{text-align:left}
@@ -77,7 +78,7 @@ MODULOS = [
 def pagina_inicio():
     linhas = "".join(f"<tr><td><b>{e(t)}</b></td><td>{e(d)}</td></tr>" for t, d in MODULOS)
     return _doc("Início", f"""
-<header class="site-topo"><div class="site-marca"><b>{e(NOME)}</b><small>{e(config.MUNICIPIO)}</small></div>
+<header class="site-topo"><div class="site-marca"><img class="logo-img" src="/assets/logo-escola.png" alt=""><div><b>{e(NOME)}</b><small>{e(config.MUNICIPIO)}</small></div></div>
 <a class="btn" href="/login">Entrar</a></header>
 <main class="site-main">
   <h1>Diário de Classe</h1>
@@ -104,7 +105,7 @@ def _aviso_login(erro="", aviso=""):
 
 def _cartao_login(corpo_form, titulo, sub, extra="", erro="", aviso=""):
     return f"""<div class="login-pagina"><div class="login-card">
-      <div class="login-logo">{ICONES["diario"]}</div>
+      <img class="login-logo-img" src="/assets/logo-escola.png" alt="Logo da escola">
       <h1>{titulo}</h1><p class="login-sub">{sub}</p>
       {_aviso_login(erro, aviso)}
       {corpo_form}{extra}

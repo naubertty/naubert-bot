@@ -20,7 +20,7 @@ services:
       - key: ANO_LETIVO
         value: "2027"
       - key: MUNICIPIO
-        value: "Bacabal/MA"
+        value: "Lago Verde/MA"
       - key: ESCOLA_NOME
         sync: false
       - key: ADMIN_CPF

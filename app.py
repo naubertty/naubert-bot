@@ -190,6 +190,18 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
         return row
 
+    ARQUIVOS_PUBLICOS = {"logo-escola.png": "image/png"}
+
+    def _arquivo_estatico(self, nome):
+        """Imagens publicas do sistema (logo da escola). So arquivos da lista."""
+        tipo = self.ARQUIVOS_PUBLICOS.get(nome)
+        caminho = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", nome)
+        if not tipo or not os.path.isfile(caminho):
+            return self._enviar("Arquivo não encontrado.", status=404)
+        with open(caminho, "rb") as f:
+            dados = f.read()
+        return self._enviar(dados, tipo=tipo, extra={"Cache-Control": "public, max-age=86400"})
+
     def _enviar(self, corpo, tipo="text/html; charset=utf-8", status=200, extra=None):
         dados = corpo.encode() if isinstance(corpo, str) else corpo
         self.send_response(status)
@@ -315,6 +327,9 @@ class Handler(BaseHTTPRequestHandler):
                 prefixo = f"/e/{slug_caminho}"
                 partes = partes[2:]
             rota = "/".join(partes) or "dashboard"
+
+            if rota.startswith("assets/"):
+                return self._arquivo_estatico(rota[len("assets/"):])
 
             if rota.startswith("api/"):
                 return self._api(conn, rota, query)

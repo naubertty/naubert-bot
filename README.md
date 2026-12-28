@@ -26,9 +26,9 @@ O padrão é **produção**: não há logins de demonstração nem dados fictíc
 
 | Variável | Para que serve | Padrão |
 |---|---|---|
-| `ESCOLA_NOME` | Nome oficial da escola (tela de entrada, cabeçalho, relatórios) | `Escola Municipal` |
+| `ESCOLA_NOME` | Nome oficial da escola (tela de entrada, cabeçalho, relatórios) | `Escola Paroquial Padre Pio` |
 | `ESCOLA_SLUG` | Identificador da escola na URL (`/e/<slug>/`). Pode ficar vazio: é derivado do nome | derivado do nome |
-| `MUNICIPIO` | Município mostrado nas telas | `Bacabal/MA` |
+| `MUNICIPIO` | Município mostrado nas telas | `Lago Verde/MA` |
 | `ANO_LETIVO` | Ano letivo criado e ativado | `2027` |
 | `ANO_INICIO` / `ANO_FIM` | Período das aulas (base do calendário) | `2027-02-01` / `2027-12-15` |
 | `ADMIN_CPF` | CPF do primeiro acesso (coordenação), criado uma única vez | — |

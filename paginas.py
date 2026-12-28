@@ -164,7 +164,7 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
     return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(titulo)} · Professor Online</title><style>{CSS}</style></head><body class="app">
-<aside><div class="logo"><span class="logo-icone">{ICONES["diario"]}</span><span><b>Professor Online</b><small>Diário de Classe</small></span></div>
+<aside><div class="logo"><img class="logo-img" src="/assets/logo-escola.png" alt="Logo da escola"><span><b>Professor Online</b><small>Diário de Classe</small></span></div>
 <nav>{links}</nav>
 <div class="rodape"><nav>
 <a href="{p}/perfil" class="{"ativo" if ativo=="perfil" else ""}">{ICONES["perfil"]}<span>Meu Perfil</span></a>

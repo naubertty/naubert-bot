@@ -31,14 +31,10 @@ ANO_LETIVO = int(os.environ.get("ANO_LETIVO", "2027"))
 ANO_INICIO = os.environ.get("ANO_INICIO", f"{ANO_LETIVO}-02-01")
 ANO_FIM = os.environ.get("ANO_FIM", f"{ANO_LETIVO}-12-15")
 
-if MODO_DEMO:
-    _NOME_PADRAO = "ESCOLA PAROQUIAL PADRE PIO"
-    _MUNICIPIO_PADRAO = "Lago Verde/MA"
-    _SLUG_PADRAO = "escola-paroquial-padre-pio"
-else:
-    _NOME_PADRAO = "Escola Municipal"
-    _MUNICIPIO_PADRAO = "Bacabal/MA"
-    _SLUG_PADRAO = None
+# Escola real do sistema (logo em assets/logo-escola.png).
+_NOME_PADRAO = "Escola Paroquial Padre Pio"
+_MUNICIPIO_PADRAO = "Lago Verde/MA"
+_SLUG_PADRAO = None  # gerado do nome: escola-paroquial-padre-pio
 
 NOME_ESCOLA = os.environ.get("ESCOLA_NOME", _NOME_PADRAO)
 ESCOLA_SLUG = os.environ.get("ESCOLA_SLUG") or _SLUG_PADRAO or slugify(NOME_ESCOLA)
@@ -63,7 +59,7 @@ def validar():
     else:
         avisos.append("ADMIN_CPF nao definido: nenhum acesso inicial sera criado.")
     if not os.environ.get("ESCOLA_NOME"):
-        avisos.append("ESCOLA_NOME nao definido: usando 'Escola Municipal'.")
+        avisos.append("ESCOLA_NOME nao definido: usando 'Escola Paroquial Padre Pio'.")
     return avisos
 
 # Media minima para aprovacao (escala 0-10). Padrao 6,0; a escola pode usar 7,0 (MEDIA_MINIMA=7).
