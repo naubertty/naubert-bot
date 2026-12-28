@@ -154,7 +154,7 @@ def _bloco_bimestres(ctx, status):
 def layout(titulo, ctx, conteudo, ativo="dashboard"):
     p = ctx["prefixo"]
     u = ctx["usuario"]
-    ini = "".join(x[0] for x in u["nome"].split()[:2]).upper()
+    ini = "".join(x[0] for x in u["nome"].split() if x[0].isalpha())[:2].upper()
     nav_rede = NAV_REDE if u["papel"] in ("coordenador", "gestor") else [i for i in NAV_REDE if i[0] not in ITENS_GESTAO]
     links = (
         _links_nav(p, NAV_PRINCIPAL, ativo)

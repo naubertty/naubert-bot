@@ -54,13 +54,13 @@ a:hover{text-decoration:underline}
 .svg{width:18px;height:18px;flex-shrink:0}
 .ic{display:inline-flex;align-items:center;justify-content:center}
 /* ---------- barra lateral (verde) ---------- */
-aside{position:sticky;top:0;height:100vh;overflow-y:auto;flex-shrink:0;width:236px;background:transparent;color:#fff;padding:18px 12px;transition:width .3s var(--ease),padding .3s var(--ease)}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;flex-shrink:0;width:236px;background:var(--side);color:#fff;padding:18px 12px;transition:width .3s var(--ease),padding .3s var(--ease)}
 .logo{display:flex;align-items:center;gap:11px;padding:4px 8px 18px;margin-bottom:6px;border-bottom:1px solid rgba(255,255,255,.14)}
 .logo-icone{width:36px;height:36px;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;color:var(--brand-e);flex-shrink:0}
 .logo-icone .svg{width:19px;height:19px}
 .logo b{font-size:15.5px;color:#fff;display:block;line-height:1.15}
 .logo small{color:rgba(255,255,255,.72);font-size:12px}
-.nav-grupo{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.6);padding:14px 12px 6px}
+.nav-grupo{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.78);padding:14px 12px 6px}
 nav a{display:flex;align-items:center;gap:12px;color:rgba(255,255,255,.9);padding:10px 12px;border-radius:10px;font-size:14px;font-weight:500;margin:2px 0;transition:background .15s,color .15s}
 nav a .svg{width:19px;height:19px;color:rgba(255,255,255,.9)}
 nav a:hover{background:rgba(255,255,255,.12);color:#fff;text-decoration:none}
@@ -243,7 +243,7 @@ body.recolhido nav a.ativo::before{left:-8px}
 .acc{position:relative;display:flex;flex-direction:column;gap:4px;min-height:132px;padding:18px 20px;border-radius:16px;color:#fff;text-decoration:none;box-shadow:0 8px 20px rgba(15,23,42,.10);overflow:hidden;transition:transform .25s var(--ease),box-shadow .25s}
 .acc:hover{transform:none;box-shadow:0 16px 30px rgba(15,23,42,.18);text-decoration:none;color:#fff}
 .acc b{font-size:16px;margin-top:auto;position:relative;z-index:1}
-.acc small{font-size:13px;opacity:.92;position:relative;z-index:1;line-height:1.4}
+.acc small{font-size:13px;color:#fff;opacity:.92;position:relative;z-index:1;line-height:1.4}
 .acc-topo{display:flex;justify-content:space-between;align-items:flex-start;position:relative;z-index:1;margin-bottom:8px}
 .acc-icone{width:40px;height:40px;border-radius:11px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
 .acc-icone .svg{width:21px;height:21px}
