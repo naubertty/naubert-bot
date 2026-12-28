@@ -4,6 +4,7 @@ import html
 from datetime import date as _date
 
 import config
+from db import DISCIPLINAS as DISCIPLINAS_LISTA
 from tema import CSS_TEMA, ICONES, JS_TEMA
 
 def e(valor):
@@ -42,6 +43,32 @@ LOGIN_DEMO = [
     ("ricardo", "Ricardo Almeida", "escola-exemplo", "44444444444", "coord123",
      "🧭 Ricardo Almeida — Coordenador, escola parceira"),
 ]
+
+
+TURNOS = ["Manhã", "Tarde", "Noite", "Integral"]
+
+
+def _campo(nome, rotulo, valor="", tipo="text", extra=""):
+    return (f'<label>{e(rotulo)}<input name="{nome}" type="{tipo}" value="{e(valor)}" {extra}></label>')
+
+
+def _select(nome, rotulo, opcoes, atual=""):
+    ops = "".join(f'<option value="{e(v)}"{" selected" if str(v) == str(atual) else ""}>{e(r)}</option>'
+                  for v, r in opcoes)
+    return f'<label>{e(rotulo)}<select name="{nome}">{ops}</select></label>'
+
+
+def _aviso_msg(msg):
+    if not msg:
+        return ""
+    ok = not any(x in msg.lower() for x in ("não", "nao", "inválid", "invalid", "já", "apenas", "pode", "só", "tem "))
+    return f'<div class="{"ok" if ok else "erro"}">{e(msg)}</div>'
+
+
+def _form(ctx, acao, conteudo, rotulo, classe="btn", extra_form=""):
+    return (f'<form method="post" action="{ctx["prefixo"]}/{acao}" class="form-inline" {extra_form}>'
+            f'<input type="hidden" name="csrf" value="{e(ctx["csrf"])}">{conteudo}'
+            f'<button type="submit" class="{classe}">{rotulo}</button></form>')
 
 
 CSS += CSS_TEMA
@@ -397,7 +424,7 @@ def pagina_preencher(ctx, itens, planos):
     return layout("Área do Professor", ctx, conteudo, "preencher")
 
 
-def pagina_turmas(ctx, turmas_lista, contagens):
+def pagina_turmas(ctx, turmas_lista, contagens, professores=None, pode_criar=False, msg=""):
     p = ctx["prefixo"]
     cards = "".join(f"""
       <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
@@ -405,24 +432,123 @@ def pagina_turmas(ctx, turmas_lista, contagens):
       <div class="turma-meta"><span>👥 {contagens.get(t['id'], 0)} alunos</span><span>📖 Ano {ctx.get("ano", config.ANO_LETIVO)}</span></div>
       <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">🕘 Horário / alunos</a></div></div>"""
         for t in turmas_lista) or '<div class="caixa empty"><div class="vazio-icone">👥</div>Nenhuma turma atribuída nesta escola.</div>'
-    conteudo = f"""<div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
+    nova = ""
+    if pode_criar:
+        prof_ops = [("", "Sem regente")] + [(x["id"], x["nome"]) for x in (professores or [])]
+        nova = (f'<details class="caixa cadastro"><summary><b>+ Nova turma</b> <small>cadastre a turma do ano letivo</small></summary>'
+                f'<form method="post" action="{p}/turmas/salvar" class="grade-form">'
+                f'<input type="hidden" name="csrf" value="{e(ctx["csrf"])}"><input type="hidden" name="turma_id" value="">'
+                + _campo("nome", "Nome da turma", extra='placeholder="ex.: 6º A" required')
+                + _campo("serie", "Série / ano", extra='placeholder="ex.: 6º ano"')
+                + _select("turno", "Turno", [(t, t) for t in TURNOS], "Manhã")
+                + _select("professor_id", "Professor regente", prof_ops)
+                + '<button type="submit" class="btn">Salvar turma</button></form></details>')
+    conteudo = f"""{_aviso_msg(msg)}<div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
       <div><h2 style="font-size:22px;color:#102a4c">Minhas Turmas</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">Turmas em que você leciona na escola ativa — {e(ctx['escola']['nome'])}.</p></div>
-      <span class="tag">{len(turmas_lista)} turma(s)</span></div><div class="grid-turmas">{cards}</div>"""
+      <span class="tag">{len(turmas_lista)} turma(s)</span></div>{nova}<div class="grid-turmas">{cards}</div>"""
     return layout("Minhas Turmas", ctx, conteudo, "turmas")
 
 
-def pagina_turma_detalhe(ctx, turma, alunos):
+def pagina_turma_detalhe(ctx, turma, alunos, disciplinas=None, professores=None, pode_gerir=False,
+                         pode_alunos=False, msg=""):
     p = ctx["prefixo"]
-    linhas = "".join(
-        f"<tr><td>{e(a['nome'])}</td><td>{e(a['matricula'])}</td>"
-        f"<td><a href='{p}/boletim/aluno/{a['id']}'>Boletim do aluno</a></td></tr>" for a in alunos)
-    return layout("Turma", ctx, f"""<div class="caixa"><h2>{e(turma['nome'])}</h2><p class="sub">{e(turma['serie'])} · {e(turma['turno'])} · {len(alunos)} alunos</p>
-    <table><tr><th>Aluno</th><th>Matrícula</th><th></th></tr>{linhas}</table>
-    <p style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">
-      <a class="btn" href="{p}/diario?turma_id={turma['id']}">Lançar faltas no diário</a>
-      <a class="btn btn-sec" href="{p}/notas?turma_id={turma['id']}">Lançar notas</a>
-      <a class="btn btn-sec" href="{p}/boletim?turma_id={turma['id']}">Boletim da turma</a>
-      <a class="btn btn-sec" href="{p}/planejamento?turma_id={turma['id']}">Planos de aula</a></p></div>""", "turmas")
+    disciplinas = disciplinas or []
+    professores = professores or []
+    csrf = e(ctx["csrf"])
+    prof_ops = [("", "Sem regente")] + [(x["id"], x["nome"]) for x in professores]
+    tid = turma["id"]
+
+    editar = ""
+    if pode_gerir:
+        editar = (f'<details class="caixa cadastro"><summary><b>Editar turma</b> <small>nome, série, turno e regente</small></summary>'
+                  f'<form method="post" action="{p}/turmas/salvar" class="grade-form">'
+                  f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                  + _campo("nome", "Nome da turma", turma["nome"], extra="required")
+                  + _campo("serie", "Série / ano", turma["serie"])
+                  + _select("turno", "Turno", [(t, t) for t in TURNOS], turma["turno"] or "Manhã")
+                  + _select("professor_id", "Professor regente", prof_ops, turma["professor_id"] or "")
+                  + '<button type="submit" class="btn">Salvar alterações</button></form></details>')
+
+    linhas = ""
+    for a in alunos:
+        if pode_alunos:
+            acoes = (f'<form method="post" action="{p}/alunos/salvar" class="linha-aluno">'
+                     f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                     f'<input type="hidden" name="aluno_id" value="{a["id"]}">'
+                     f'<input name="nome" value="{e(a["nome"])}" required aria-label="Nome do aluno">'
+                     f'<input name="matricula" value="{e(a["matricula"])}" aria-label="Matrícula" placeholder="matrícula">'
+                     f'<button type="submit" class="btn btn-sec">Salvar</button></form>'
+                     f'<form method="post" action="{p}/alunos/excluir" class="form-inline" '
+                     f'onsubmit="return confirm(\'Excluir este aluno? Só é possível se ele não tiver registros.\')">'
+                     f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                     f'<input type="hidden" name="aluno_id" value="{a["id"]}">'
+                     f'<button type="submit" class="btn btn-perigo">Excluir</button></form>')
+        else:
+            acoes = ""
+        linhas += (f"<tr><td colspan=\"1\" style=\"min-width:320px\">{acoes or e(a['nome'])}</td>"
+                   f"<td><a href='{p}/boletim/aluno/{a['id']}'>Boletim</a></td></tr>")
+    tabela_alunos = (f'<table><tr><th>Aluno (nome e matrícula)</th><th></th></tr>{linhas}</table>'
+                     if linhas else '<p class="sub">Nenhum aluno cadastrado nesta turma.</p>')
+    novo_aluno = ""
+    if pode_alunos:
+        novo_aluno = (f'<details class="caixa cadastro"><summary><b>+ Adicionar aluno</b> <small>matrícula única na escola</small></summary>'
+                      f'<form method="post" action="{p}/alunos/salvar" class="grade-form">'
+                      f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                      + _campo("nome", "Nome completo", extra="required")
+                      + _campo("matricula", "Matrícula", extra='placeholder="opcional"')
+                      + '<button type="submit" class="btn">Adicionar</button></form></details>')
+
+    disc_linhas = ""
+    for d in disciplinas:
+        remover = ""
+        if pode_gerir:
+            remover = (f'<form method="post" action="{p}/disciplinas/remover" class="form-inline">'
+                       f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                       f'<input type="hidden" name="disciplina" value="{e(d["disciplina"])}">'
+                       f'<button type="submit" class="btn btn-perigo">Remover</button></form>')
+        disc_linhas += (f"<tr><td><b>{e(d['disciplina'])}</b></td><td>{e(d['professor_nome'] or 'Sem professor')}</td>"
+                        f"<td>{remover}</td></tr>")
+    disc_form = ""
+    if pode_gerir:
+        disc_form = (f'<details class="caixa cadastro"><summary><b>+ Vincular disciplina</b> <small>professor de cada disciplina da turma</small></summary>'
+                     f'<form method="post" action="{p}/disciplinas/salvar" class="grade-form">'
+                     f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                     + _select("disciplina", "Disciplina", [(d, d) for d in DISCIPLINAS_LISTA])
+                     + _select("professor_id", "Professor", prof_ops[1:] or [("", "Cadastre professores antes")])
+                     + '<button type="submit" class="btn">Vincular</button></form></details>')
+    tabela_disc = (f'<table><tr><th>Disciplina</th><th>Professor</th><th></th></tr>{disc_linhas}</table>'
+                   if disc_linhas else '<p class="sub">Nenhuma disciplina vinculada. Sem vínculo, o professor regente aparece como responsável.</p>')
+
+    return layout(f"Turma {turma['nome']}", ctx, f"""{_aviso_msg(msg)}
+    <div class="caixa"><h2>{e(turma['nome'])}</h2><p class="sub">{e(turma['serie'] or 'Série não informada')} · {e(turma['turno'] or 'Turno não informado')} · {len(alunos)} aluno(s) · ano {turma['ano']}</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+      <a class="btn" href="{p}/diario?turma_id={tid}">Lançar faltas e aulas</a>
+      <a class="btn btn-sec" href="{p}/notas?turma_id={tid}">Lançar notas</a>
+      <a class="btn btn-sec" href="{p}/boletim?turma_id={tid}">Boletim da turma</a>
+      <a class="btn btn-sec" href="{p}/planejamento?turma_id={tid}">Planos de aula</a></p></div>
+    {editar}
+    <div class="grid2">
+      <div class="caixa"><h2>Alunos</h2><p class="sub">Edite o nome ou a matrícula direto na lista.</p>{tabela_alunos}{novo_aluno}</div>
+      <div class="caixa"><h2>Disciplinas e professores</h2><p class="sub">Quem leciona cada disciplina desta turma.</p>{tabela_disc}{disc_form}</div>
+    </div>""", "turmas")
+
+
+def _acoes_aula(ctx, a):
+    """Editar o conteudo e excluir um registro de aula (so quem registrou, ou coordenacao/gestao)."""
+    usuario = ctx["usuario"]
+    if not (usuario["papel"] in ("coordenador", "gestor") or a["professor_id"] == usuario["id"]):
+        return ""
+    p, csrf, aid = ctx["prefixo"], e(ctx["csrf"]), a["id"]
+    return (f'<details class="edita-aula"><summary>Editar</summary>'
+            f'<form method="post" action="{p}/aulas/salvar" class="grade-form">'
+            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="aula_id" value="{aid}">'
+            f'<label>Conteúdo<textarea name="conteudo" rows="2">{e(a["conteudo"])}</textarea></label>'
+            f'<label>Observações<input name="observacoes" value="{e(a["observacoes"])}"></label>'
+            f'<button type="submit" class="btn btn-sec">Salvar</button></form></details>'
+            f'<form method="post" action="{p}/aulas/excluir" class="form-inline" '
+            f'onsubmit="return confirm(\'Excluir este registro de aula?\')">'
+            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="aula_id" value="{aid}">'
+            f'<button type="submit" class="btn btn-perigo">Excluir</button></form>')
 
 
 def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", faltas_acum=None, resumo=None, aulas_lista=None, disciplinas=None):
@@ -483,9 +609,10 @@ def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", falt
         except Exception:
             dia_sem, bim, data_br = "", "", a["data"]
         linhas_aulas += (f"<tr><td><b>{e(data_br)}</b></td><td>{e(dia_sem)}</td><td>{e(bim)}</td><td>{a['quantidade']}</td>"
-                         f"<td><b>{e(a['disciplina'])}</b> — {e(a['conteudo'])}</td><td><span class='tag'>Registrado</span></td></tr>")
+                         f"<td><b>{e(a['disciplina'])}</b> — {e(a['conteudo'])}</td><td><span class='tag'>Registrado</span></td>"
+                         f"<td>{_acoes_aula(ctx, a)}</td></tr>")
     registros_html = f"""<div class="caixa"><h2>Registros Diários</h2><p class="sub">Aulas registradas nesta turma (conteúdo ministrado). A coordenação acompanha estes registros e o status do diário.</p>
-    <table><tr><th>Data</th><th>Dia</th><th>Bimestre</th><th>Aulas</th><th>Conteúdo</th><th>Status</th></tr>{linhas_aulas or '<tr><td colspan="6">Nenhuma aula registrada ainda. Use o formulário acima.</td></tr>'}</table></div>""" if turma_sel else ""
+    <table><tr><th>Data</th><th>Dia</th><th>Bimestre</th><th>Aulas</th><th>Conteúdo</th><th>Status</th><th></th></tr>{linhas_aulas or '<tr><td colspan="7">Nenhuma aula registrada ainda. Use o formulário acima.</td></tr>'}</table></div>""" if turma_sel else ""
     resumo_dia = f"""<div class="grid3" style="margin-top:18px">
       <div class="card-stat"><small>Presentes no lançamento</small><div class="num">{presentes}</div><span>conforme o último salvamento</span></div>
       <div class="card-stat"><small>Faltas no dia</small><div class="num">{faltas}</div><span>{justif} justificada(s)</span></div>

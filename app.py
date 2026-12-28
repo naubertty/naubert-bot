@@ -59,6 +59,74 @@ def slug_do_host(host, conn):
     return None
 
 
+CADASTRO_ROTAS = {"turmas/salvar", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
+                  "disciplinas/remover", "aulas/salvar", "aulas/excluir"}
+
+
+def _post_cadastro(h, conn, sessao, eid, prefixo, rota, form):
+    """Cadastros e correcoes: turmas, alunos, disciplinas por turma e aulas registradas."""
+    gestor = sessao["papel"] in ("coordenador", "gestor")
+    uid = sessao["uid"]
+
+    def volta(caminho, msg):
+        sep = "&" if "?" in caminho else "?"
+        return h._redirect(f"{prefixo}{caminho}{sep}msg=" + urllib.parse.quote(msg))
+
+    if rota == "turmas/salvar":
+        if not gestor:
+            return h._enviar("Apenas a coordenação cadastra turmas.", status=403)
+        tid, erro = db.salvar_turma(conn, eid, form)
+        if erro:
+            return volta("/turmas" if not form.get("turma_id") else f"/turmas/{form.get('turma_id')}", erro)
+        db.auditar(conn, eid, uid, "turma salva", f"turma {tid}: {form.get('nome', '')}")
+        return volta(f"/turmas/{tid}", "Turma salva.")
+
+    if rota in ("alunos/salvar", "alunos/excluir", "disciplinas/salvar", "disciplinas/remover"):
+        turma_id = int(form.get("turma_id") or 0)
+        if not db.turma(conn, eid, turma_id):
+            return volta("/turmas", "Turma não encontrada nesta escola.")
+        if rota.startswith("disciplinas") and not gestor:
+            return volta(f"/turmas/{turma_id}", "Apenas a coordenação vincula disciplinas e professores.")
+        if not gestor and not db.professor_pode_turma(conn, eid, turma_id, uid):
+            return h._enviar("Esta turma não é sua.", status=403)
+        if rota == "alunos/salvar":
+            aid, erro = db.salvar_aluno(conn, eid, form)
+            if not erro:
+                db.auditar(conn, eid, uid, "aluno salvo", f"aluno {aid} na turma {turma_id}")
+            return volta(f"/turmas/{turma_id}", erro or "Aluno salvo.")
+        if rota == "alunos/excluir":
+            ok, msg = db.excluir_aluno(conn, eid, int(form.get("aluno_id") or 0))
+            if ok:
+                db.auditar(conn, eid, uid, "aluno excluído", f"aluno {form.get('aluno_id')} da turma {turma_id}")
+            return volta(f"/turmas/{turma_id}", msg)
+        if rota == "disciplinas/salvar":
+            ok, msg = db.vincular_disciplina(conn, eid, turma_id, form.get("disciplina", ""), form.get("professor_id"))
+            if ok:
+                db.auditar(conn, eid, uid, "disciplina vinculada", f"turma {turma_id}: {form.get('disciplina')}")
+            return volta(f"/turmas/{turma_id}", msg)
+        db.remover_disciplina(conn, eid, turma_id, form.get("disciplina", ""))
+        db.auditar(conn, eid, uid, "disciplina removida", f"turma {turma_id}: {form.get('disciplina')}")
+        return volta(f"/turmas/{turma_id}", "Disciplina removida da turma.")
+
+    # aulas/salvar e aulas/excluir
+    aula = db.aula_por_id(conn, eid, int(form.get("aula_id") or 0))
+    if not aula:
+        return volta("/diario", "Aula não encontrada nesta escola.")
+    if not db.pode_mexer_aula(conn, eid, aula, uid, sessao["papel"]):
+        return h._enviar("Você só altera as aulas que registrou.", status=403)
+    bloqueio = db.mensagem_bloqueio(conn, eid, data=aula["data"])
+    if bloqueio:
+        return volta(f"/diario?turma_id={aula['turma_id']}", bloqueio)
+    base = f"/diario?turma_id={aula['turma_id']}&data={aula['data']}"
+    if rota == "aulas/salvar":
+        db.atualizar_aula(conn, eid, aula["id"], form.get("conteudo", ""), form.get("observacoes", ""))
+        db.auditar(conn, eid, uid, "aula editada", f"aula {aula['id']} em {aula['data']}")
+        return volta(base, "Conteúdo da aula atualizado.")
+    db.excluir_aula(conn, eid, aula["id"])
+    db.auditar(conn, eid, uid, "aula excluída", f"aula {aula['id']} em {aula['data']}: {aula['disciplina']}")
+    return volta(base, "Aula excluída do registro.")
+
+
 class Handler(BaseHTTPRequestHandler):
     # ---------- utilidades ----------
     def _cookies(self):
@@ -270,14 +338,25 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "turmas":
                 turmas = db.turmas_da_escola(conn, eid, pid)
                 cont = {t["id"]: len(db.alunos_da_turma(conn, eid, t["id"])) for t in turmas}
-                return self._enviar(paginas.pagina_turmas(ctx, turmas, cont))
+                gestor = sessao["papel"] in ("coordenador", "gestor")
+                return self._enviar(paginas.pagina_turmas(ctx, turmas, cont,
+                                    professores=db.professores_da_escola(conn, eid) if gestor else None,
+                                    pode_criar=gestor, msg=query.get("msg", "")))
 
             m = re.fullmatch(r"turmas/(\d+)", rota)
             if m:
                 t = db.turma(conn, eid, int(m.group(1)))
                 if not t:
                     return self._enviar("Turma nao encontrada nesta escola.", status=404)
-                return self._enviar(paginas.pagina_turma_detalhe(ctx, t, db.alunos_da_turma(conn, eid, t["id"])))
+                gestor = sessao["papel"] in ("coordenador", "gestor")
+                pode_turma = gestor or db.professor_pode_turma(conn, eid, t["id"], sessao["uid"])
+                if not pode_turma:
+                    return self._enviar("Esta turma não é sua.", status=403)
+                return self._enviar(paginas.pagina_turma_detalhe(
+                    ctx, t, db.alunos_da_turma(conn, eid, t["id"]),
+                    disciplinas=db.disciplinas_da_turma(conn, eid, t["id"]),
+                    professores=db.professores_da_escola(conn, eid),
+                    pode_gerir=gestor, pode_alunos=pode_turma, msg=query.get("msg", "")))
 
             if rota == "diario":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -514,7 +593,7 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "diario/aula":
                 if sessao["papel"] == "professor":
                     trow_aula = db.turma(conn, eid, int(form.get("turma_id") or 0))
-                    if not trow_aula or trow_aula["professor_id"] != sessao["uid"]:
+                    if not trow_aula or not db.professor_pode_turma(conn, eid, trow_aula["id"], sessao["uid"]):
                         return self._redirect(f"{prefixo}/diario?msg=" + urllib.parse.quote("Turma inválida para este professor."))
                 aula_id = db.registrar_aula(conn, eid, sessao["uid"], form)
                 if aula_id:
@@ -529,10 +608,13 @@ class Handler(BaseHTTPRequestHandler):
                 turma_id = int(form.get("turma_id") or 0)
                 data = form.get("data") or date.today().isoformat()
                 trow_diario = db.turma(conn, eid, turma_id)
-                if trow_diario and (sessao["papel"] != "professor" or trow_diario["professor_id"] == sessao["uid"]):
+                if trow_diario and (sessao["papel"] != "professor" or db.professor_pode_turma(conn, eid, trow_diario["id"], sessao["uid"])):
                     db.salvar_diario(conn, eid, turma_id, data, form)
                     db.auditar(conn, eid, sessao["uid"], "chamada salva", f"turma {turma_id} em {data}")
                 return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data}&msg=" + urllib.parse.quote("Diário salvo nesta escola."))
+
+            if rota in CADASTRO_ROTAS:
+                return _post_cadastro(self, conn, sessao, eid, prefixo, rota, form)
 
             if rota == "comunicados":
                 conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
@@ -566,11 +648,11 @@ class Handler(BaseHTTPRequestHandler):
                             "Turma de ano arquivado: planos de anos anteriores são só para consulta."))
                 if sessao["papel"] == "professor":
                     turma_plano = db.turma(conn, eid, int(form.get("turma_id") or 0))
-                    if not turma_plano or turma_plano["professor_id"] != sessao["uid"]:
+                    if not turma_plano or not db.professor_pode_turma(conn, eid, turma_plano["id"], sessao["uid"]):
                         return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Turma inválida para este professor."))
                     if plano_existente:
                         turma_atual = db.turma(conn, eid, plano_existente["turma_id"])
-                        if not turma_atual or turma_atual["professor_id"] != sessao["uid"]:
+                        if not turma_atual or not db.professor_pode_turma(conn, eid, turma_atual["id"], sessao["uid"]):
                             return self._enviar("Plano de outra turma/professor.", status=403)
                 if (plano_existente and sessao["papel"] == "professor"
                         and plano_existente["status"] in ("Pendente", "Validado")):
@@ -608,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
                 plano_existente = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0))
                 if sessao["papel"] == "professor" and plano_existente:
                     turma_atual = db.turma(conn, eid, plano_existente["turma_id"])
-                    if not turma_atual or turma_atual["professor_id"] != sessao["uid"]:
+                    if not turma_atual or not db.professor_pode_turma(conn, eid, turma_atual["id"], sessao["uid"]):
                         return self._enviar("Plano de outra turma/professor.", status=403)
                 if sessao["papel"] == "coordenador":
                     return self._enviar("A coordenação corrige planos com parecer; não exclui o plano do professor.", status=403)

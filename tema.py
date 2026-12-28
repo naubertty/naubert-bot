@@ -322,6 +322,26 @@ body.recolhido nav a.ativo::before{left:-8px}
 .kvazio{color:var(--muted);font-size:12.5px;text-align:center;margin:auto 0;padding:14px 0}
 @media(max-width:1180px){.l1{grid-template-columns:1fr 1fr}.l1>.caixa:last-child{grid-column:1/-1}}
 @media(max-width:860px){.l1,.l2{grid-template-columns:1fr}}
+/* ---------- cadastros (turmas, alunos, disciplinas, aulas) ---------- */
+.cadastro{padding:14px 18px}
+.cadastro summary{cursor:pointer;list-style:none;color:var(--ink);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.cadastro summary::-webkit-details-marker{display:none}
+.cadastro summary::after{content:"+";margin-left:auto;color:var(--brand);font-weight:700;font-size:18px}
+.cadastro[open] summary::after{content:"−"}
+.cadastro[open] summary{margin-bottom:12px}
+.grade-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+.grade-form label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.grade-form textarea{resize:vertical}
+.grade-form button{align-self:end}
+.form-inline{display:inline-flex;margin:0}
+.linha-aluno{display:grid;grid-template-columns:2fr 1fr auto;gap:8px;align-items:center;min-width:360px}
+.linha-aluno input{padding:8px 10px}
+.edita-aula{margin-top:6px}
+.edita-aula summary{cursor:pointer;color:var(--brand);font-size:13px;font-weight:600;list-style:none}
+.edita-aula summary::-webkit-details-marker{display:none}
+.edita-aula form{margin-top:8px}
+.edita-aula textarea{min-height:60px}
+td .form-inline+.form-inline,td details+.form-inline{margin-top:6px}
 """
 
 JS_TEMA = """<script>(function(){

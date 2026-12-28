@@ -48,7 +48,12 @@ Modelo completo: `.env.example`.
 4. **Depois do primeiro login, apague `ADMIN_SENHA` do ambiente.** Ela não é mais usada.
 5. Em **Ano Letivo**, confira as datas do ano.
 6. Em **Usuários e acessos**, cadastre os professores e demais coordenadores. Cada conta nova entra com senha provisória e troca no primeiro acesso.
-7. Importe as turmas e os alunos (**Importar do EduGestão**, por CSV `nome;matricula;turma`).
+7. Em **Minhas Turmas**, cadastre cada turma do ano (nome, série, turno e professor regente).
+8. Abra a turma e cadastre os **alunos** (nome e matrícula, que é única na escola). Aluno com frequência ou notas não pode ser excluído: transfira-o de turma.
+9. Ainda na turma, **vincule as disciplinas**: quem leciona Matemática, Língua Portuguesa etc. Um professor vê a turma se for regente ou se lecionar alguma disciplina dela.
+10. Para volumes grandes, use **Importar do EduGestão** (CSV `nome;matricula;turma`).
+
+Regras de correção: o professor edita ou exclui só as aulas que ele mesmo registrou; a coordenação edita qualquer uma; bimestre fechado bloqueia as duas ações.
 
 ### Segurança desta versão
 
@@ -127,7 +132,8 @@ MODO_DEMO=1 python3 app.py
 python3 -m unittest discover -s tests -v
 ```
 
-Cobrem: configuração, ausência de dados de demonstração em produção, troca de senha, fechamento de bimestre,
+Teste de ponta a ponta (`tests/test_fluxo.py`): sobe o servidor e percorre cadastro, aula, chamada, notas, plano, boletim e permissões.
+Cobrem também: configuração, ausência de dados de demonstração em produção, troca de senha, fechamento de bimestre,
 bloqueio por tentativas, primeiro acesso com troca obrigatória (servidor HTTP real) e não duplicação de escola ao mudar o nome.
 
 ## Estrutura
