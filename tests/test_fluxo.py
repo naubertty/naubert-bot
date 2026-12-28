@@ -253,7 +253,7 @@ class FluxoEscolar(unittest.TestCase):
 
     def test_10_excluir_aluno_sem_registros_funciona(self):
         self.coord.req("POST", "/alunos/salvar", {"csrf": self.coord.csrf(), "turma_id": str(self.s.tid),
-                                                  "nome": "Aluno de teste", "matricula": "", "aluno_id": ""})
+                                                  "nome": "Aluno de teste", "matricula": "2027999", "aluno_id": ""})
         with self.db() as c:
             novo = c.execute("SELECT id FROM alunos WHERE nome='Aluno de teste'").fetchone()["id"]
         self.coord.req("POST", "/alunos/excluir", {"csrf": self.coord.csrf(), "turma_id": str(self.s.tid),

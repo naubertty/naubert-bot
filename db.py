@@ -13,7 +13,7 @@ import re
 import os
 import secrets
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import config
 import calendario
@@ -268,7 +268,9 @@ def _migrar(conn):
                         ("arquivo_nome", "TEXT NOT NULL DEFAULT ''"),
                         ("arquivo_caminho", "TEXT NOT NULL DEFAULT ''")],
         "turmas": [("ano", "INTEGER NOT NULL DEFAULT 2026")],
-        "usuarios": [("trocar_senha", "INTEGER NOT NULL DEFAULT 0")],
+        "usuarios": [("trocar_senha", "INTEGER NOT NULL DEFAULT 0"), ("ativo", "INTEGER NOT NULL DEFAULT 1")],
+        "alunos": [("data_nascimento", "TEXT NOT NULL DEFAULT ''"), ("responsavel", "TEXT NOT NULL DEFAULT ''"),
+                   ("contato", "TEXT NOT NULL DEFAULT ''"), ("situacao", "TEXT NOT NULL DEFAULT 'Ativo'")],
     }
     for tabela, colunas in extras.items():
         atuais = {r[1] for r in conn.execute(f"PRAGMA table_info({tabela})")}
@@ -330,6 +332,7 @@ def _garantir_coordenadores(conn):
 
 # ------------------------- ano letivo / usuarios / auditoria -------------------------
 PAPEIS = ["professor", "coordenador", "gestor"]
+SITUACOES_ALUNO = ["Ativo", "Transferido", "Desistente"]
 ANO_PADRAO_INICIO = {2026: ("2026-02-09", "2026-12-18"), 2027: ("2027-02-03", "2027-12-17")}
 
 
@@ -777,7 +780,7 @@ def escolas(conn):
     return conn.execute(
         """SELECT e.*, (SELECT COUNT(*) FROM turmas t WHERE t.escola_id=e.id
                           AND t.ano=COALESCE((SELECT ano FROM anos_letivos al WHERE al.escola_id=e.id AND al.ativo=1), ?)) turmas,
-                  (SELECT COUNT(*) FROM alunos a JOIN turmas t2 ON t2.id=a.turma_id WHERE a.escola_id=e.id
+                  (SELECT COUNT(*) FROM alunos a JOIN turmas t2 ON t2.id=a.turma_id WHERE a.escola_id=e.id AND a.situacao='Ativo'
                           AND t2.ano=COALESCE((SELECT ano FROM anos_letivos al2 WHERE al2.escola_id=e.id AND al2.ativo=1), ?)) alunos,
                   (SELECT COUNT(*) FROM comunicados c WHERE c.escola_id=e.id) comunicados
            FROM escolas e ORDER BY CASE WHEN e.slug=? THEN 0 ELSE 1 END, e.nome"""
@@ -809,8 +812,9 @@ def turma(conn, escola_id, turma_id):
 
 
 def alunos_da_turma(conn, escola_id, turma_id):
+    """Alunos ativos da turma (transferidos e desistentes saem das listas de rotina)."""
     return conn.execute(
-        "SELECT * FROM alunos WHERE turma_id=? AND escola_id=? ORDER BY nome", (turma_id, escola_id)
+        "SELECT * FROM alunos WHERE turma_id=? AND escola_id=? AND situacao='Ativo' ORDER BY nome", (turma_id, escola_id)
     ).fetchall()
 
 
@@ -832,7 +836,7 @@ def resumo_escola(conn, escola_id, professor_id=None):
     if ids:
         marcas = ",".join("?" * len(ids))
         alunos = conn.execute(
-            f"SELECT COUNT(*) FROM alunos WHERE escola_id=? AND turma_id IN ({marcas})",
+            f"SELECT COUNT(*) FROM alunos WHERE escola_id=? AND situacao='Ativo' AND turma_id IN ({marcas})",
             [escola_id, *ids],
         ).fetchone()[0]
         pendentes = conn.execute(
@@ -912,7 +916,7 @@ def avaliacao_por_id(conn, escola_id, avaliacao_id):
 def avaliacoes_detalhadas(conn, escola_id, professor_id=None):
     sql = """SELECT a.*, t.nome turma_nome,
              (SELECT COUNT(*) FROM notas n WHERE n.avaliacao_id=a.id) lancadas,
-             (SELECT COUNT(*) FROM alunos al WHERE al.turma_id=a.turma_id AND al.escola_id=a.escola_id) total_alunos,
+             (SELECT COUNT(*) FROM alunos al WHERE al.turma_id=a.turma_id AND al.escola_id=a.escola_id AND al.situacao='Ativo') total_alunos,
              (SELECT AVG(nota) FROM notas n WHERE n.avaliacao_id=a.id) media
              FROM avaliacoes a LEFT JOIN turmas t ON t.id=a.turma_id
              WHERE a.escola_id=?"""
@@ -1265,7 +1269,7 @@ def _texto(valor, limite=120):
 
 
 def professores_da_escola(conn, escola_id):
-    return conn.execute("SELECT id, nome FROM usuarios WHERE escola_id=? AND papel='professor' ORDER BY nome",
+    return conn.execute("SELECT id, nome FROM usuarios WHERE escola_id=? AND papel='professor' AND ativo=1 ORDER BY nome",
                         (escola_id,)).fetchall()
 
 
@@ -1285,9 +1289,9 @@ def salvar_turma(conn, escola_id, form):
     cfg = ano_ativo(conn, escola_id)
     ano = cfg["ano"] if cfg else config.ANO_LETIVO
     prof = int(form.get("professor_id") or 0) or None
-    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor'",
+    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor' AND ativo=1",
                                  (prof, escola_id)).fetchone():
-        return None, "Professor regente inválido para esta escola."
+        return None, "Professor regente inválido ou inativo nesta escola."
     turno = _texto(form.get("turno"), 20)
     serie = _texto(form.get("serie"), 60)
     tid = int(form.get("turma_id") or 0)
@@ -1309,36 +1313,133 @@ def salvar_turma(conn, escola_id, form):
     return tid, None
 
 
+def _data_iso(texto):
+    """Aceita aaaa-mm-dd (campo de data) ou dd/mm/aaaa. Retorna (iso, erro)."""
+    t = (texto or "").strip()
+    if not t:
+        return "", None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            d = datetime.strptime(t, fmt).date()
+        except ValueError:
+            continue
+        if d.year < 1990 or d > date.today():
+            return None, "Data de nascimento fora do intervalo aceito."
+        return d.isoformat(), None
+    return None, "Data de nascimento inválida (use dd/mm/aaaa)."
+
+
 def salvar_aluno(conn, escola_id, form):
-    """Cadastra ou edita aluno. Retorna (aluno_id, erro)."""
-    nome = _texto(form.get("nome"))
+    """Cadastra ou edita aluno. Campos ausentes no formulário mantêm o valor atual.
+    Retorna (aluno_id, erro)."""
+    aid = int(form.get("aluno_id") or 0)
+    atual = None
+    if aid:
+        atual = conn.execute("SELECT * FROM alunos WHERE id=? AND escola_id=?", (aid, escola_id)).fetchone()
+        if not atual:
+            return None, "Aluno não encontrado nesta escola."
+
+    def campo(nome, padrao, limite=120):
+        if nome in form:
+            return _texto(form.get(nome), limite)
+        return padrao if padrao is not None else ""
+
+    nome = campo("nome", atual["nome"] if atual else "")
     if not nome:
         return None, "Informe o nome do aluno."
-    turma_id = int(form.get("turma_id") or 0)
-    if not turma(conn, escola_id, turma_id):
+    turma_id = int(form.get("turma_id") or (atual["turma_id"] if atual else 0) or 0)
+    t = turma(conn, escola_id, turma_id)
+    if not t:
         return None, "Turma inválida."
-    matricula = _texto(form.get("matricula"), 30)
-    aid = int(form.get("aluno_id") or 0)
-    if aid and not conn.execute("SELECT 1 FROM alunos WHERE id=? AND escola_id=?", (aid, escola_id)).fetchone():
-        return None, "Aluno não encontrado nesta escola."
-    if matricula:
-        repetida = conn.execute("SELECT id FROM alunos WHERE escola_id=? AND matricula=? AND id<>?",
-                                (escola_id, matricula, aid)).fetchone()
-        if repetida:
-            return None, f"A matrícula {matricula} já está cadastrada nesta escola."
-    if aid:
-        conn.execute("UPDATE alunos SET nome=?, matricula=?, turma_id=? WHERE id=? AND escola_id=?",
-                     (nome, matricula, turma_id, aid, escola_id))
+    cfg = ano_ativo(conn, escola_id)
+    if cfg and t["ano"] != cfg["ano"]:
+        return None, "Só é possível matricular em turmas do ano letivo ativo."
+    matricula = campo("matricula", atual["matricula"] if atual else "", 30)
+    if not matricula:
+        return None, "Informe o número de matrícula."
+    if "data_nascimento" in form:
+        nasc, erro = _data_iso(form.get("data_nascimento"))
+        if erro:
+            return None, erro
     else:
-        cur = conn.execute("INSERT INTO alunos (escola_id, turma_id, nome, matricula) VALUES (?,?,?,?)",
-                           (escola_id, turma_id, nome, matricula))
+        nasc = atual["data_nascimento"] if atual else ""
+    responsavel = campo("responsavel", atual["responsavel"] if atual else "")
+    contato = campo("contato", atual["contato"] if atual else "", 60)
+    situacao = form.get("situacao") if "situacao" in form else (atual["situacao"] if atual else "Ativo")
+    if situacao not in SITUACOES_ALUNO:
+        return None, "Situação inválida."
+    repetida = conn.execute("SELECT id FROM alunos WHERE escola_id=? AND matricula=? AND id<>?",
+                            (escola_id, matricula, aid)).fetchone()
+    if repetida:
+        return None, f"A matrícula {matricula} já está cadastrada nesta escola."
+    if aid:
+        conn.execute("""UPDATE alunos SET nome=?, matricula=?, turma_id=?, data_nascimento=?, responsavel=?,
+                        contato=?, situacao=? WHERE id=? AND escola_id=?""",
+                     (nome, matricula, turma_id, nasc, responsavel, contato, situacao, aid, escola_id))
+    else:
+        cur = conn.execute("""INSERT INTO alunos (escola_id, turma_id, nome, matricula, data_nascimento,
+                              responsavel, contato, situacao) VALUES (?,?,?,?,?,?,?,?)""",
+                           (escola_id, turma_id, nome, matricula, nasc, responsavel, contato, situacao))
         aid = cur.lastrowid
     conn.commit()
     return aid, None
 
 
+def aluno_ficha(conn, escola_id, aluno_id):
+    return conn.execute(
+        """SELECT a.*, t.nome turma_nome, t.ano turma_ano FROM alunos a JOIN turmas t ON t.id=a.turma_id
+           WHERE a.id=? AND a.escola_id=?""", (aluno_id, escola_id)).fetchone()
+
+
+def listar_alunos(conn, escola_id, turma_ids=None, turma_id=None, situacao=None, busca=None):
+    """Alunos do ano ativo. turma_ids limita o conjunto (ex.: turmas do professor)."""
+    cfg = ano_ativo(conn, escola_id)
+    sql = """SELECT a.*, t.nome turma_nome FROM alunos a JOIN turmas t ON t.id=a.turma_id
+             WHERE a.escola_id=?"""
+    params = [escola_id]
+    if cfg:
+        sql += " AND t.ano=?"
+        params.append(cfg["ano"])
+    if turma_ids is not None:
+        if not turma_ids:
+            return []
+        sql += " AND a.turma_id IN (%s)" % ",".join("?" * len(turma_ids))
+        params += list(turma_ids)
+    if turma_id:
+        sql += " AND a.turma_id=?"
+        params.append(turma_id)
+    if situacao in SITUACOES_ALUNO:
+        sql += " AND a.situacao=?"
+        params.append(situacao)
+    if busca:
+        sql += " AND (lower(a.nome) LIKE ? OR a.matricula LIKE ?)"
+        params += [f"%{busca.lower()}%", f"%{busca}%"]
+    return conn.execute(sql + " ORDER BY t.nome, a.nome", params).fetchall()
+
+
+def excluir_turma(conn, escola_id, turma_id):
+    """Exclui turma sem alunos nem registros. Retorna (ok, mensagem)."""
+    if not turma(conn, escola_id, turma_id):
+        return False, "Turma não encontrada nesta escola."
+    usos = conn.execute(
+        """SELECT (SELECT COUNT(*) FROM alunos WHERE turma_id=?1 AND escola_id=?2) +
+                  (SELECT COUNT(*) FROM aulas WHERE turma_id=?1 AND escola_id=?2) +
+                  (SELECT COUNT(*) FROM avaliacoes WHERE turma_id=?1 AND escola_id=?2) +
+                  (SELECT COUNT(*) FROM planos_aula WHERE turma_id=?1 AND escola_id=?2) +
+                  (SELECT COUNT(*) FROM diario_lancamentos WHERE turma_id=?1 AND escola_id=?2)""",
+        (turma_id, escola_id)).fetchone()[0]
+    if usos:
+        return False, ("Esta turma tem alunos ou registros (aulas, notas, planos) e não pode ser excluída. "
+                       "Transfira os alunos ou mantenha a turma como histórico.")
+    conn.execute("DELETE FROM turma_disciplinas WHERE turma_id=? AND escola_id=?", (turma_id, escola_id))
+    conn.execute("DELETE FROM horarios WHERE turma_id=? AND escola_id=?", (turma_id, escola_id))
+    conn.execute("DELETE FROM turmas WHERE id=? AND escola_id=?", (turma_id, escola_id))
+    conn.commit()
+    return True, "Turma excluída."
+
+
 def excluir_aluno(conn, escola_id, aluno_id):
-    """Exclui aluno sem registros. Retorna (ok, mensagem)."""
+    """Exclui aluno sem registros. Retorna (ok, mensagem). Com registros, use a situação Transferido/Desistente."""
     if not conn.execute("SELECT 1 FROM alunos WHERE id=? AND escola_id=?", (aluno_id, escola_id)).fetchone():
         return False, "Aluno não encontrado nesta escola."
     tem = conn.execute("SELECT (SELECT COUNT(*) FROM diario_lancamentos WHERE aluno_id=? AND escola_id=?) + "
@@ -1357,9 +1458,9 @@ def vincular_disciplina(conn, escola_id, turma_id, disciplina, professor_id):
     if disciplina not in DISCIPLINAS:
         return False, "Escolha uma disciplina da lista."
     prof = int(professor_id or 0) or None
-    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor'",
+    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor' AND ativo=1",
                                  (prof, escola_id)).fetchone():
-        return False, "Professor inválido para esta escola."
+        return False, "Professor inválido ou inativo nesta escola."
     conn.execute("""INSERT INTO turma_disciplinas (escola_id, turma_id, disciplina, professor_id) VALUES (?,?,?,?)
                     ON CONFLICT(turma_id, disciplina) DO UPDATE SET professor_id=excluded.professor_id""",
                  (escola_id, turma_id, disciplina, prof))
@@ -1450,9 +1551,9 @@ def salvar_horario(conn, escola_id, form):
     if hora and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", hora):
         return False, "Horário de início inválido (use HH:MM, ex.: 07:15)."
     prof = int(form.get("professor_id") or 0) or None
-    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor'",
+    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor' AND ativo=1",
                                  (prof, escola_id)).fetchone():
-        return False, "Professor inválido para esta escola."
+        return False, "Professor inválido ou inativo nesta escola."
     conn.execute(
         """INSERT INTO horarios (escola_id, turma_id, dia, aula, hora, disciplina, professor_id)
            VALUES (?,?,?,?,?,?,?)
@@ -1682,3 +1783,65 @@ def excluir_evento_calendario(conn, escola_id, evento_id):
     cur = conn.execute("DELETE FROM calendario_eventos WHERE escola_id=? AND id=?", (escola_id, evento_id))
     conn.commit()
     return cur.rowcount > 0
+
+
+def usuario_da_escola(conn, escola_id, usuario_id):
+    return conn.execute("SELECT * FROM usuarios WHERE id=? AND escola_id=?", (usuario_id, escola_id)).fetchone()
+
+
+def vinculos_usuario(conn, escola_id, usuario_id):
+    """Lista legivel dos vinculos do usuario: turmas em que e regente e disciplinas que leciona."""
+    itens = [f"{r['nome']} (regente)" for r in conn.execute(
+        "SELECT nome FROM turmas WHERE escola_id=? AND professor_id=? ORDER BY nome", (escola_id, usuario_id))]
+    itens += [f"{r['turma']} · {r['disciplina']}" for r in conn.execute(
+        """SELECT t.nome turma, d.disciplina FROM turma_disciplinas d JOIN turmas t ON t.id=d.turma_id
+           WHERE d.escola_id=? AND d.professor_id=? ORDER BY t.nome, d.disciplina""", (escola_id, usuario_id))]
+    return itens
+
+
+def atualizar_usuario(conn, escola_id, ator_id, ator_papel, usuario_id, form):
+    """Edita nome, papel e situação (ativo/inativo) de um usuário da escola. Retorna (ok, mensagem)."""
+    u = usuario_da_escola(conn, escola_id, usuario_id)
+    if not u:
+        return False, "Usuário não encontrado nesta escola."
+    if u["papel"] == "gestor" and ator_papel != "gestor":
+        return False, "Só a gestão da rede altera este usuário."
+    nome = _texto(form.get("nome"))
+    if len(nome) < 3:
+        return False, "Informe o nome completo."
+    papel = form.get("papel") or u["papel"]
+    if papel not in PAPEIS:
+        return False, "Papel inválido."
+    if papel == "gestor" and ator_papel != "gestor":
+        return False, "Só a gestão da rede cria ou promove gestores."
+    ativo = 0 if form.get("ativo") == "0" else 1
+    if usuario_id == ator_id and (ativo == 0 or papel != u["papel"]):
+        return False, "Você não pode desativar a sua própria conta nem trocar o seu papel."
+    vinculos = vinculos_usuario(conn, escola_id, usuario_id)
+    if vinculos and (ativo == 0 or papel != "professor"):
+        acao = "desativar" if ativo == 0 else "mudar o papel de"
+        return False, (f"Retire os vínculos antes de {acao} este usuário: " + "; ".join(vinculos) + ".")
+    conn.execute("UPDATE usuarios SET nome=?, papel=?, ativo=? WHERE id=? AND escola_id=?",
+                 (nome, papel, ativo, usuario_id, escola_id))
+    if ativo == 0:
+        conn.execute("DELETE FROM sessoes WHERE usuario_id=?", (usuario_id,))
+    conn.commit()
+    return True, "Usuário atualizado." if ativo else "Usuário desativado. Ele não consegue mais entrar."
+
+
+def redefinir_senha_usuario(conn, escola_id, usuario_id, senha):
+    """Coordenação define nova senha provisória; a pessoa troca no primeiro acesso."""
+    u = usuario_da_escola(conn, escola_id, usuario_id)
+    if not u:
+        return False, "Usuário não encontrado nesta escola."
+    senha = senha or ""
+    if len(senha) < 8 or not (any(c.isdigit() for c in senha) and any(c.isalpha() for c in senha)):
+        return False, "A senha provisória precisa ter 8 caracteres, com letras e números."
+    if senha == u["cpf"]:
+        return False, "A senha provisória não pode ser o CPF."
+    h, salt = hash_senha(senha)
+    conn.execute("UPDATE usuarios SET senha_hash=?, salt=?, trocar_senha=1 WHERE id=? AND escola_id=?",
+                 (h, salt, usuario_id, escola_id))
+    conn.execute("DELETE FROM sessoes WHERE usuario_id=?", (usuario_id,))
+    conn.commit()
+    return True, "Senha provisória definida. A pessoa vai trocá-la no próximo acesso."

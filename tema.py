@@ -34,10 +34,10 @@ ICONES = {k: _svg(d) for k, d in {
 
 CSS_TEMA = """
 :root{
-  --brand:#1f4e79;--brand-e:#163a5c;--brand-s:#e8f0f8;--brand-l:#b7cde3;
+  --brand:#0f8a5f;--brand-e:#0a6b4a;--brand-s:#e7f5ee;--brand-l:#b5e0cc;
   --ok:#059669;--ok-s:#ecfdf5;--warn:#d97706;--warn-s:#fffbeb;--danger:#dc2626;--danger-s:#fef2f2;
   --ink:#0f172a;--ink-2:#334155;--muted:#64748b;--line:#e3e8ef;--bg:#f3f5f8;--card:#ffffff;
-  --side:#1b2b3c;--side-2:#1b2b3c;
+  --side:#0b5e43;--side-2:#0e7552;
   --r:10px;--r-s:8px;--sh:0 1px 2px rgba(15,23,42,.04),0 4px 14px rgba(15,23,42,.05);
   --sh-h:0 2px 4px rgba(15,23,42,.05),0 14px 30px rgba(15,157,110,.14);
   --ease:cubic-bezier(.2,.7,.2,1);
@@ -132,6 +132,7 @@ tbody tr:hover td,tr:hover td{background:#fafbff}
 .tag-vermelha{background:var(--danger-s);color:var(--danger)}
 .tag-cinza{background:#f1f5f9;color:var(--muted)}
 .tag-azul{background:var(--brand-s);color:var(--brand-e)}
+.tag-verde{background:#e7f5ee;color:#0b6b48}
 .barra{height:8px;border-radius:999px;background:#eef1f7;overflow:hidden;min-width:90px}
 .barra i{display:block;height:100%;border-radius:999px;background:#6366f1;transform-origin:left;}
 .barra i.media{background:#f59e0b}

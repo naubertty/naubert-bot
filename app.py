@@ -65,7 +65,7 @@ def pasta_anexos(escola_id):
     return os.path.join(os.path.dirname(db.DB_PATH), "anexos", str(escola_id))
 
 
-CADASTRO_ROTAS = {"turmas/salvar", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
+CADASTRO_ROTAS = {"turmas/salvar", "turmas/excluir", "alunos/ficha", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
                   "disciplinas/remover", "aulas/salvar", "aulas/excluir",
                   "horarios/salvar", "horarios/excluir"}
 
@@ -78,6 +78,27 @@ def _post_cadastro(h, conn, sessao, eid, prefixo, rota, form):
     def volta(caminho, msg):
         sep = "&" if "?" in caminho else "?"
         return h._redirect(f"{prefixo}{caminho}{sep}msg=" + urllib.parse.quote(msg))
+
+    if rota == "alunos/ficha":
+        if not gestor:
+            return h._enviar("Apenas a coordenação cadastra ou altera alunos.", status=403)
+        aluno_form = int(form.get("aluno_id") or 0)
+        aid, erro = db.salvar_aluno(conn, eid, form)
+        if erro:
+            destino = f"/alunos/{aluno_form}" if aluno_form else "/alunos"
+            return h._redirect(f"{prefixo}{destino}?erro=" + urllib.parse.quote(erro))
+        db.auditar(conn, eid, uid, "aluno salvo", f"aluno {aid}: {form.get('nome', '')}")
+        return h._redirect(f"{prefixo}/alunos/{aid}?msg=" + urllib.parse.quote("Ficha salva."))
+
+    if rota == "turmas/excluir":
+        if not gestor:
+            return h._enviar("Apenas a coordenação exclui turmas.", status=403)
+        tid_x = int(form.get("turma_id") or 0)
+        ok_t, msg_t = db.excluir_turma(conn, eid, tid_x)
+        if ok_t:
+            db.auditar(conn, eid, uid, "turma excluída", f"turma {tid_x}")
+            return volta("/turmas", msg_t)
+        return volta(f"/turmas/{tid_x}", msg_t)
 
     if rota == "turmas/salvar":
         if not gestor:
@@ -165,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         row = conn.execute(
             """SELECT s.csrf, s.escola_id, u.id uid, u.nome, u.cpf, u.papel, u.escola_id dono, u.trocar_senha
-               FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token=?""", (tok,)
+               FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token=? AND u.ativo=1""", (tok,)
         ).fetchone()
         return row
 
@@ -251,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
         cpf = re.sub(r"\D", "", cpf or "")
         escola = db.escola_por_slug(conn, slug or "")
         u = conn.execute("SELECT * FROM usuarios WHERE cpf=?", (cpf,)).fetchone()
-        if escola and u and db.verificar_senha(senha or "", u["senha_hash"], u["salt"]):
+        if escola and u and u["ativo"] and db.verificar_senha(senha or "", u["senha_hash"], u["salt"]):
             if u["escola_id"] is None or u["escola_id"] == escola["id"]:
                 token = secrets.token_urlsafe(32)
                 csrf = secrets.token_urlsafe(16)
@@ -572,7 +593,44 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "usuarios":
                 if sessao["papel"] not in ("coordenador", "gestor"):
                     return self._enviar("Apenas coordenação/gestão gerenciam usuários.", status=403)
-                return self._enviar(paginas.pagina_usuarios(ctx, db.listar_usuarios(conn, eid), query.get("msg", ""), query.get("erro", "")))
+                lista_u = db.listar_usuarios(conn, eid)
+                vinc_u = {x["id"]: db.vinculos_usuario(conn, eid, x["id"]) for x in lista_u if x["escola_id"] == eid}
+                return self._enviar(paginas.pagina_usuarios(ctx, lista_u, query.get("msg", ""), query.get("erro", ""), vinc_u))
+
+            m = re.fullmatch(r"usuarios/(\d+)", rota)
+            if m:
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão gerenciam usuários.", status=403)
+                u_ed = db.usuario_da_escola(conn, eid, int(m.group(1)))
+                if not u_ed:
+                    return self._enviar("Usuário não encontrado nesta escola.", status=404)
+                return self._enviar(paginas.pagina_usuario_editar(
+                    ctx, u_ed, db.vinculos_usuario(conn, eid, u_ed["id"]), query.get("msg", ""), query.get("erro", "")))
+
+            if rota == "alunos":
+                gestor_a = sessao["papel"] in ("coordenador", "gestor")
+                turmas_al = db.turmas_da_escola(conn, eid, None if gestor_a else pid)
+                filtros = {"turma_id": query.get("turma_id", ""), "situacao": query.get("situacao", ""),
+                           "q": query.get("q", "").strip()}
+                turma_f = int(filtros["turma_id"]) if filtros["turma_id"].isdigit() else None
+                alunos_l = db.listar_alunos(conn, eid,
+                                            turma_ids=None if gestor_a else [t["id"] for t in turmas_al],
+                                            turma_id=turma_f, situacao=filtros["situacao"] or None,
+                                            busca=filtros["q"] or None)
+                return self._enviar(paginas.pagina_alunos(ctx, alunos_l, turmas_al, filtros, pode_cadastrar=gestor_a,
+                                                          msg=query.get("msg", ""), erro=query.get("erro", "")))
+
+            m = re.fullmatch(r"alunos/(\d+)", rota)
+            if m:
+                gestor_a = sessao["papel"] in ("coordenador", "gestor")
+                al = db.aluno_ficha(conn, eid, int(m.group(1)))
+                if not al:
+                    return self._enviar("Aluno não encontrado nesta escola.", status=404)
+                if not gestor_a and not db.professor_pode_turma(conn, eid, al["turma_id"], sessao["uid"]):
+                    return self._enviar("Este aluno não é de uma turma sua.", status=403)
+                return self._enviar(paginas.pagina_aluno_ficha(
+                    ctx, al, db.turmas_da_escola(conn, eid), pode_editar=gestor_a,
+                    msg=query.get("msg", ""), erro=query.get("erro", "")))
 
             if rota == "auditoria":
                 if sessao["papel"] not in ("coordenador", "gestor"):
@@ -901,6 +959,21 @@ class Handler(BaseHTTPRequestHandler):
                 msg_b = ("Bimestre fechado: registros do período ficam somente leitura." if fechar
                          else "Bimestre reaberto: registros do período liberados para edição.") if ok_b else "Bimestre inválido."
                 return self._redirect(f"{prefixo}/ano-letivo?msg=" + urllib.parse.quote(msg_b))
+
+            if rota in ("usuarios/editar", "usuarios/senha"):
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão gerenciam usuários.", status=403)
+                alvo = int(form.get("usuario_id") or 0)
+                if rota == "usuarios/editar":
+                    ok_u, msg_u = db.atualizar_usuario(conn, eid, sessao["uid"], sessao["papel"], alvo, form)
+                    acao_u = "usuário editado"
+                else:
+                    ok_u, msg_u = db.redefinir_senha_usuario(conn, eid, alvo, form.get("senha", ""))
+                    acao_u = "senha provisória definida"
+                if ok_u:
+                    db.auditar(conn, eid, sessao["uid"], acao_u, f"usuário {alvo}")
+                    return self._redirect(f"{prefixo}/usuarios/{alvo}?msg=" + urllib.parse.quote(msg_u))
+                return self._redirect(f"{prefixo}/usuarios/{alvo}?erro=" + urllib.parse.quote(msg_u))
 
             if rota == "usuarios/criar":
                 if sessao["papel"] not in ("coordenador", "gestor"):

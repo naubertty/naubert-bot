@@ -2,6 +2,7 @@
 import html
 import urllib.parse
 from datetime import date as _date
+from datetime import datetime
 
 import config
 from db import AULAS_MAX, DIAS_HORARIO, NIVEL_ENSINO_PADRAO, MEDIA_APROVACAO, FREQUENCIA_MINIMA, BIMESTRES
@@ -18,7 +19,7 @@ def e(valor):
 CSS = ""
 
 NAV_PRINCIPAL = [
-    ("dashboard", "Dashboard", ""), ("preencher", "Área do Professor", ""), ("turmas", "Minhas Turmas", ""),
+    ("dashboard", "Dashboard", ""), ("preencher", "Área do Professor", ""), ("turmas", "Minhas Turmas", ""), ("alunos", "Alunos", ""),
     ("diario", "Diário de Classe", ""), ("planejamento", "Planejamento", ""),
     ("notas", "Avaliações", ""), ("calendario", "Calendário", ""),
     ("comunicados", "Comunicados", ""), ("batepapo", "Bate-Papo", ""),
@@ -29,11 +30,12 @@ NAV_GESTAO = [
 ]
 NAV_REDE = [
     ("escolas", "Escolas conectadas", ""), ("importar", "Importar do EduGestão", "⤒"),
-    ("usuarios", "Usuários e acessos", ""), ("ano-letivo", "Ano Letivo", ""), ("auditoria", "Auditoria", ""),
+    ("usuarios", "Equipe e acessos", ""), ("ano-letivo", "Ano Letivo", ""), ("auditoria", "Auditoria", ""),
 ]
 PAPEIS = {"professor": "Professor(a)", "coordenador": "Coordenação", "gestor": "Gestão da rede"}
 ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria"}
 NAV = NAV_PRINCIPAL + NAV_GESTAO + NAV_REDE
+ICONES.setdefault("alunos", ICONES["usuarios"])
 
 LOGIN_DEMO = [
     # chave do /login-demo/<chave>, nome ficticio, escola (slug), cpf, senha, rotulo do botao
@@ -394,19 +396,18 @@ def pagina_turma_detalhe(ctx, turma, alunos, disciplinas=None, professores=None,
                   + _campo("serie", "Série / ano", turma["serie"])
                   + _select("turno", "Turno", [(t, t) for t in TURNOS], turma["turno"] or "Manhã")
                   + _select("professor_id", "Professor regente", prof_ops, turma["professor_id"] or "")
-                  + '<button type="submit" class="btn">Salvar alterações</button></form></details>')
+                  + '<button type="submit" class="btn">Salvar alterações</button></form></details>'
+                  + f'<form method="post" action="{p}/turmas/excluir" class="form-inline" style="margin-top:10px" '
+                    f'onsubmit="return confirm(\'Excluir esta turma? Só é possível se não houver alunos nem registros.\')">'
+                    f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+                    f'<button type="submit" class="btn btn-perigo">Excluir turma</button></form>')
 
     linhas = ""
     for a in alunos:
         if pode_alunos:
-            acoes = (f'<form method="post" action="{p}/alunos/salvar" class="linha-aluno">'
-                     f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
-                     f'<input type="hidden" name="aluno_id" value="{a["id"]}">'
-                     f'<input name="nome" value="{e(a["nome"])}" required aria-label="Nome do aluno">'
-                     f'<input name="matricula" value="{e(a["matricula"])}" aria-label="Matrícula" placeholder="matrícula">'
-                     f'<button type="submit" class="btn btn-sec">Salvar</button></form>'
+            acoes = (f'<b>{e(a["nome"])}</b> <a href="{p}/alunos/{a["id"]}" class="btn btn-sec">Ficha</a> '
                      f'<form method="post" action="{p}/alunos/excluir" class="form-inline" '
-                     f'onsubmit="return confirm(\'Excluir este aluno? Só é possível se ele não tiver registros.\')">'
+                     f'onsubmit="return confirm(\'Excluir este aluno? Só é possível se ele não tiver frequência ou notas.\')">'
                      f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
                      f'<input type="hidden" name="aluno_id" value="{a["id"]}">'
                      f'<button type="submit" class="btn btn-perigo">Excluir</button></form>')
@@ -418,11 +419,11 @@ def pagina_turma_detalhe(ctx, turma, alunos, disciplinas=None, professores=None,
                      if linhas else '<p class="sub">Nenhum aluno cadastrado nesta turma.</p>')
     novo_aluno = ""
     if pode_alunos:
-        novo_aluno = (f'<details class="caixa cadastro"><summary><b>+ Adicionar aluno</b> <small>matrícula única na escola</small></summary>'
+        novo_aluno = (f'<details class="caixa cadastro"><summary><b>+ Adicionar aluno</b> <small>ficha completa em Alunos</small></summary>'
                       f'<form method="post" action="{p}/alunos/salvar" class="grade-form">'
                       f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
                       + _campo("nome", "Nome completo", extra="required")
-                      + _campo("matricula", "Matrícula", extra='placeholder="opcional"')
+                      + _campo("matricula", "Matrícula", extra="required")
                       + '<button type="submit" class="btn">Adicionar</button></form></details>')
 
     disc_linhas = ""
@@ -1585,30 +1586,166 @@ def pagina_ano_letivo(ctx, anos, msg="", bimestres=None):
     return layout("Ano Letivo", ctx, conteudo, "ano-letivo")
 
 
-def pagina_usuarios(ctx, usuarios_lista, msg="", erro=""):
+def _iso_br(iso):
+    """Data aaaa-mm-dd (texto do banco) em dd/mm/aaaa; vazio se não houver data."""
+    try:
+        return datetime.strptime(str(iso or "")[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
+    except ValueError:
+        return ""
+
+
+def _tag_situacao(sit):
+    classe = {"Ativo": "tag tag-verde", "Transferido": "tag tag-amarela", "Desistente": "tag tag-vermelha"}
+    return f'<span class="{classe.get(sit, "tag")}">{e(sit or "Ativo")}</span>'
+
+
+def _form_aluno(ctx, aluno, turmas, turma_fixa=None):
+    """Campos da ficha do aluno (usados no cadastro e na edicao)."""
+    a = dict(aluno) if aluno else {}
+    turma_ops = [(t["id"], t["nome"]) for t in turmas]
+    atual_turma = a.get("turma_id") or turma_fixa or (turma_ops[0][0] if turma_ops else "")
+    campos = (_campo("nome", "Nome completo", a.get("nome", ""), extra="required")
+              + _campo("matricula", "Número de matrícula", a.get("matricula", ""), extra="required")
+              + _campo("data_nascimento", "Data de nascimento", a.get("data_nascimento", ""), tipo="date")
+              + _select("turma_id", "Turma", turma_ops, atual_turma)
+              + _campo("responsavel", "Nome do responsável", a.get("responsavel", ""))
+              + _campo("contato", "Telefone do responsável", a.get("contato", ""), extra='placeholder="(99) 99999-9999"'))
+    if a.get("id"):
+        campos += _select("situacao", "Situação", [(s, s) for s in db.SITUACOES_ALUNO], a.get("situacao") or "Ativo")
+    return campos
+
+
+def pagina_alunos(ctx, alunos, turmas, filtros, pode_cadastrar=False, msg="", erro=""):
     p = ctx["prefixo"]
-    papel_nome = {"professor": "Professor", "coordenador": "Coordenador", "gestor": "Gestor da rede"}
+    csrf = e(ctx["csrf"])
+    turma_filtro = [("", "Todas as turmas")] + [(t["id"], t["nome"]) for t in turmas]
+    sit_filtro = [("", "Todas as situações")] + [(s, s) for s in db.SITUACOES_ALUNO]
+    filtro = (f'<form method="get" action="{p}/alunos" class="grade-form" style="margin-bottom:14px">'
+              + _select("turma_id", "Turma", turma_filtro, filtros.get("turma_id", ""))
+              + _select("situacao", "Situação", sit_filtro, filtros.get("situacao", ""))
+              + _campo("q", "Buscar por nome ou matrícula", filtros.get("q", ""))
+              + '<button type="submit" class="btn btn-sec">Filtrar</button></form>')
+    linhas = "".join(
+        f"<tr><td>{e(a['matricula'])}</td><td><b>{e(a['nome'])}</b></td><td>{e(a['turma_nome'])}</td>"
+        f"<td>{e(_iso_br(a['data_nascimento']))}</td><td>{e(a['responsavel'] or '—')}</td>"
+        f"<td>{_tag_situacao(a['situacao'])}</td>"
+        f"<td><a href=\"{p}/alunos/{a['id']}\">{'Ficha' if pode_cadastrar else 'Ver ficha'}</a></td></tr>"
+        for a in alunos)
+    tabela = (f'<table><tr><th>Matrícula</th><th>Aluno</th><th>Turma</th><th>Nascimento</th>'
+              f'<th>Responsável</th><th>Situação</th><th></th></tr>{linhas}</table>'
+              if linhas else '<p class="sub">Nenhum aluno encontrado com estes filtros.</p>')
+    novo = ""
+    if pode_cadastrar:
+        novo = (f'<details class="caixa cadastro"><summary><b>+ Novo aluno</b> '
+                f'<small>cadastro completo; a matrícula é única na escola</small></summary>'
+                f'<form method="post" action="{p}/alunos/ficha" class="grade-form">'
+                f'<input type="hidden" name="csrf" value="{csrf}">'
+                + _form_aluno(ctx, None, turmas)
+                + '<button type="submit" class="btn">Cadastrar aluno</button></form></details>')
+    conteudo = f"""{_aviso_msg(msg)}{_aviso_msg(erro) if erro else ''}
+    <div class="caixa"><h2>Alunos</h2><p class="sub">{len(alunos)} aluno(s) no ano letivo ativo ·
+    {e(ctx['escola']['nome'])}</p>{filtro}{tabela}</div>{novo}"""
+    return layout("Alunos", ctx, conteudo, "alunos")
+
+
+def pagina_aluno_ficha(ctx, aluno, turmas, pode_editar=False, msg="", erro=""):
+    p = ctx["prefixo"]
+    csrf = e(ctx["csrf"])
+    aid = aluno["id"]
+    if pode_editar:
+        corpo = (f'<form method="post" action="{p}/alunos/ficha" class="grade-form">'
+                 f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="aluno_id" value="{aid}">'
+                 + _form_aluno(ctx, aluno, turmas)
+                 + '<button type="submit" class="btn">Salvar ficha</button></form>')
+        excluir = (f'<form method="post" action="{p}/alunos/excluir" class="form-inline" style="margin-top:18px" '
+                   f'onsubmit="return confirm(\'Excluir este aluno? Só é possível se ele não tiver frequência ou notas.\')">'
+                   f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{aluno["turma_id"]}">'
+                   f'<input type="hidden" name="aluno_id" value="{aid}"><button type="submit" class="btn btn-perigo">'
+                   f'Excluir aluno</button></form>')
+    else:
+        corpo = (f'<dl class="ficha"><dt>Matrícula</dt><dd>{e(aluno["matricula"])}</dd>'
+                 f'<dt>Turma</dt><dd>{e(aluno["turma_nome"])}</dd>'
+                 f'<dt>Nascimento</dt><dd>{e(_iso_br(aluno["data_nascimento"]) or "—")}</dd>'
+                 f'<dt>Responsável</dt><dd>{e(aluno["responsavel"] or "—")}</dd>'
+                 f'<dt>Telefone</dt><dd>{e(aluno["contato"] or "—")}</dd>'
+                 f'<dt>Situação</dt><dd>{_tag_situacao(aluno["situacao"])}</dd></dl>')
+        excluir = ""
+    conteudo = f"""{_aviso_msg(msg)}{_aviso_msg(erro) if erro else ''}
+    <div class="caixa"><p style="margin-bottom:12px"><a href="{p}/alunos">← Voltar para alunos</a></p>
+    <h2>{e(aluno["nome"])}</h2>
+    <p class="sub">Turma {e(aluno["turma_nome"])} · matrícula {e(aluno["matricula"])} · {_tag_situacao(aluno["situacao"])}</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><a class="btn btn-sec" href="{p}/boletim/aluno/{aid}">Boletim do aluno</a>
+    <a class="btn btn-sec" href="{p}/turmas/{aluno["turma_id"]}">Turma</a></p>{corpo}{excluir}</div>"""
+    return layout(f"Aluno {aluno['nome']}", ctx, conteudo, "alunos")
+
+
+SITUACAO_USUARIO = [("1", "Ativo"), ("0", "Inativo (sem acesso)")]
+
+
+def pagina_usuarios(ctx, usuarios_lista, msg="", erro="", vinculos=None):
+    p = ctx["prefixo"]
+    vinculos = vinculos or {}
     linhas = ""
     for u in usuarios_lista:
         esc = e(u["escola_nome"] or "Rede (todas as escolas)")
+        vin = vinculos.get(u["id"], [])
+        vin_txt = "; ".join(vin) if vin else "Sem vínculo"
+        situ = ('<span class="tag tag-verde">Ativo</span>' if u["ativo"] else
+                '<span class="tag tag-vermelha">Inativo</span>')
+        acao = (f'<a href="{p}/usuarios/{u["id"]}">Editar</a>'
+                if u["escola_id"] is not None else "—")
         linhas += (f"<tr><td><b>{e(u['nome'])}</b></td><td>{e(_cpf_fmt(u['cpf']))}</td>"
-                   f"<td><span class='tag'>{papel_nome.get(u['papel'], e(u['papel']))}</span></td><td>{esc}</td></tr>")
-    op_papel = '<option value="professor">Professor</option><option value="coordenador">Coordenador</option>'
+                   f"<td>{e(PAPEIS.get(u['papel'], u['papel']))}</td><td>{situ}</td>"
+                   f"<td><small>{e(vin_txt)}</small></td><td>{esc}</td><td>{acao}</td></tr>")
+    op_papel = '<option value="professor">Professor(a)</option><option value="coordenador">Coordenação</option>'
     if ctx["usuario"]["papel"] == "gestor":
-        op_papel += '<option value="gestor">Gestor da rede</option>'
+        op_papel += '<option value="gestor">Gestão da rede</option>'
     conteudo = f"""
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}{"<div class='erro'>"+e(erro)+"</div>" if erro else ""}
-    <div class="caixa"><h2>Usuários e acessos</h2><p class="sub">Contas individuais da escola ativa — cada pessoa entra com CPF + senha próprios e só enxerga o que o papel permite (professor: suas turmas; coordenação: correção e acompanhamento; gestão: a rede). Os acessos rápidos de demonstração continuam existindo apenas para teste.</p>
-    <table><tr><th>Nome</th><th>CPF (login)</th><th>Papel</th><th>Escola</th></tr>{linhas or '<tr><td colspan="4">Nenhum usuário.</td></tr>'}</table></div>
-    <div class="caixa"><h2>Novo usuário</h2><p class="sub">Cadastre professores e coordenadores reais da escola. A senha inicial é definida aqui e a pessoa já consegue entrar.</p>
+    {_aviso_msg(msg)}{_aviso_msg(erro) if erro else ''}
+    <div class="caixa"><h2>Equipe e acessos</h2><p class="sub">Professores e coordenação da escola. Cada pessoa entra com
+    CPF e senha próprios. Quem está inativo não consegue entrar, e os vínculos com turmas aparecem ao lado do nome.</p>
+    <table><tr><th>Nome</th><th>CPF (login)</th><th>Papel</th><th>Situação</th><th>Vínculos</th><th>Escola</th><th></th></tr>
+    {linhas or '<tr><td colspan="7">Nenhum usuário.</td></tr>'}</table></div>
+    <div class="caixa"><h2>Novo usuário</h2><p class="sub">A senha inicial é definida aqui. A pessoa troca a senha no primeiro acesso.</p>
     <form method="post" action="{p}/usuarios/criar"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
     <div class="form-grid">
       <div><label>Nome completo *</label><input name="nome" required placeholder="Ex.: Joana Pereira"></div>
       <div><label>CPF (só números) *</label><input name="cpf" required inputmode="numeric" maxlength="11" placeholder="00000000000"></div>
       <div><label>Papel *</label><select name="papel">{op_papel}</select></div>
-      <div><label>Senha inicial *</label><input name="senha" required type="text" placeholder="mín. 6 caracteres"></div>
+      <div><label>Senha inicial *</label><input name="senha" required type="text" placeholder="mín. 8, com letras e números"></div>
     </div><p style="margin-top:14px"><button type="submit">Criar usuário</button></p></form></div>"""
-    return layout("Usuários e acessos", ctx, conteudo, "usuarios")
+    return layout("Equipe e acessos", ctx, conteudo, "usuarios")
+
+
+def pagina_usuario_editar(ctx, u, vinculos, msg="", erro=""):
+    p = ctx["prefixo"]
+    csrf = e(ctx["csrf"])
+    op_papel = [("professor", "Professor(a)"), ("coordenador", "Coordenação")]
+    if ctx["usuario"]["papel"] == "gestor" or u["papel"] == "gestor":
+        op_papel.append(("gestor", "Gestão da rede"))
+    lista_vinc = ("<ul>" + "".join(f"<li>{e(v)}</li>" for v in vinculos) + "</ul>") if vinculos else \
+        '<p class="sub">Sem vínculos. Para vincular, use a turma (regente ou disciplina).</p>'
+    proprio = ctx["usuario"]["id"] == u["id"]
+    aviso_proprio = '<p class="sub">Esta é a sua conta: você não pode desativá-la nem trocar o seu papel.</p>' if proprio else ""
+    conteudo = f"""{_aviso_msg(msg)}{_aviso_msg(erro) if erro else ''}
+    <div class="caixa"><p style="margin-bottom:12px"><a href="{p}/usuarios">← Voltar para equipe e acessos</a></p>
+    <h2>{e(u['nome'])}</h2><p class="sub">CPF {e(_cpf_fmt(u['cpf']))} · {e(PAPEIS.get(u['papel'], u['papel']))}</p>
+    <form method="post" action="{p}/usuarios/editar" class="grade-form">
+      <input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="usuario_id" value="{u['id']}">
+      <label>Nome completo<input name="nome" value="{e(u['nome'])}" required></label>
+      {_select("papel", "Papel", op_papel, u["papel"])}
+      {_select("ativo", "Situação", SITUACAO_USUARIO, "1" if u["ativo"] else "0")}
+      <button type="submit" class="btn">Salvar</button>
+    </form>{aviso_proprio}
+    <h2 style="margin-top:22px">Vínculos com turmas</h2>{lista_vinc}
+    <p class="sub">Para desativar ou mudar o papel, retire antes os vínculos na tela da turma.</p></div>
+    <div class="caixa"><h2>Redefinir senha</h2><p class="sub">Define uma senha provisória. A pessoa será obrigada a trocá-la no próximo acesso.</p>
+    <form method="post" action="{p}/usuarios/senha" class="grade-form">
+      <input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="usuario_id" value="{u['id']}">
+      <label>Senha provisória<input name="senha" type="text" required placeholder="mín. 8, com letras e números"></label>
+      <button type="submit" class="btn btn-sec">Definir senha provisória</button>
+    </form></div>"""
+    return layout(f"Usuário {u['nome']}", ctx, conteudo, "usuarios")
 
 
 def pagina_auditoria(ctx, registros):
