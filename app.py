@@ -300,9 +300,12 @@ class Handler(BaseHTTPRequestHandler):
 
             sessao = self._sessao(conn, query.get("s"))
 
+            if rota == "login/aluno":
+                return self._enviar(portal.pagina_login_aluno(query.get("erro", ""), query.get("aviso", "")))
+
             if rota == "login":
                 slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
-                return self._enviar(portal.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
+                return self._enviar(portal.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", ""), query.get("aviso", "")))
 
             if config.MODO_DEMO and rota.startswith("login-demo/"):
                 # Login ficticio DIRETO (1 clique, sem formulario): perfis demo conhecidos.
@@ -641,6 +644,21 @@ class Handler(BaseHTTPRequestHandler):
                 _registrar_falha("cpf:" + cpf_form)
                 _registrar_falha("ip:" + ip)
                 return self._redirect(destino_login + "?erro=" + urllib.parse.quote(erro))
+
+            if rota == "login/aluno":
+                # Acesso do aluno (matricula + nascimento) ainda nao esta liberado nesta versao.
+                return self._redirect((prefixo + "/login/aluno" if prefixo else "/login/aluno") + "?erro=" + urllib.parse.quote(
+                    "O acesso do aluno ainda não está liberado nesta versão. Procure a secretaria da escola para acompanhar notas e frequência."))
+
+            if rota == "login/recuperar":
+                cpf_rec = re.sub(r"\D", "", form.get("cpf", ""))
+                usuario_rec = conn.execute("SELECT * FROM usuarios WHERE cpf=?", (cpf_rec,)).fetchone() if len(cpf_rec) == 11 else None
+                if usuario_rec and usuario_rec["escola_id"]:
+                    db.auditar(conn, usuario_rec["escola_id"], usuario_rec["id"], "pedido de recuperação de senha",
+                               "solicitado pela tela de entrada")
+                destino_rec = (prefixo + "/login" if prefixo else "/login")
+                return self._redirect(destino_rec + "?aviso=" + urllib.parse.quote(
+                    "Pedido registrado. A coordenação da escola vai redefinir o seu acesso."))
 
             sessao = self._sessao(conn, self._token_url)
             if not sessao:

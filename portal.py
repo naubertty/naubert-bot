@@ -84,6 +84,32 @@ details a{display:block;margin-top:8px;color:var(--brand);font-weight:600;text-d
 .voltar{display:block;text-align:center;margin-top:20px;font-size:13.5px;color:var(--muted);text-decoration:none}
 .voltar:hover{color:var(--brand)}
 @media(max-width:860px){.entrada{grid-template-columns:1fr}.entrada-arte{padding:28px 24px}.entrada-arte h1{font-size:26px}.entrada-arte ul{display:none}}
+
+/* ---- login no layout do print: cartao centralizado ---- */
+.login-pagina{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f5f7fb}
+.login-card{width:min(420px,100%);background:#fff;border:1px solid #e5eaf2;border-radius:18px;padding:30px 30px 24px;box-shadow:0 18px 40px rgba(15,23,42,.08);text-align:center}
+.login-logo{width:56px;height:56px;border-radius:14px;background:#e8f1fb;color:#0876ce;display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}
+.login-logo .svg{width:26px;height:26px}
+.login-card h1{font-size:22px;color:#0f172a;margin:0}
+.login-sub{font-size:13px;color:#64748b;margin:6px 0 18px}
+.login-form{text-align:left}
+.login-form label{display:block;font-size:13px;font-weight:600;color:#0f172a;margin:14px 0 6px}
+.login-form input,.login-form select{width:100%;padding:12px 14px;border:1px solid #dbe3ee;border-radius:12px;background:#f8fafc;font-size:14px}
+.login-form .senha{position:relative}
+.login-form .senha input{padding-right:46px}
+.login-form .senha button{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:transparent;border:0;color:#475569;padding:6px;box-shadow:none;cursor:pointer}
+.login-form .senha button .svg{width:18px;height:18px}
+.login-form .entrar{width:100%;margin-top:18px;padding:12px;border-radius:999px;background:#3b9ddd;color:#fff;border:0;font-weight:700;font-size:15px;cursor:pointer}
+.link-acao{background:none;border:0;color:#2b8bd6;font-size:14px;margin-top:14px;cursor:pointer;box-shadow:none}
+.login-ou{display:flex;align-items:center;gap:12px;margin:16px 0;color:#94a3b8;font-size:12px}
+.login-ou:before,.login-ou:after{content:"";flex:1;height:1px;background:#e5eaf2}
+.btn-aluno{display:flex;align-items:center;justify-content:center;gap:10px;padding:12px;border:1px solid #dbe3ee;border-radius:12px;background:#f8fafc;color:#0f172a;font-weight:700;text-decoration:none}
+.btn-aluno .svg{width:18px;height:18px}
+.login-rodape{font-size:12px;color:#64748b;margin-top:18px}
+.voltar-login{display:block;margin-top:14px;font-size:13px;color:#2b8bd6;text-decoration:none}
+.aviso-login{background:#eff6ff;color:#1e40af;border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 6px;text-align:left}
+.acesso-demo{text-align:left;margin-top:14px}
+.recup-nota{font-size:12px;color:#64748b;margin-top:10px}
 """
 
 
@@ -142,36 +168,81 @@ def pagina_inicio():
 
 
 def demos_html(_escolas):
-    return "".join(f'<a href="/login-demo/{c}">{e(r)}</a>' for c, *_, r in paginas.LOGIN_DEMO)
+    return "".join(f'<a href="/acesso-demo/{c}">{e(r)}</a>' for c, *_, r in paginas.LOGIN_DEMO)
 
 
-def pagina_login(escolas_lista, slug_sel="", erro=""):
+def _aviso_login(erro="", aviso=""):
+    if erro:
+        return f'<p class="erro">{e(erro)}</p>'
+    if aviso:
+        return f'<p class="aviso-login">{e(aviso)}</p>'
+    return ""
+
+
+def _cartao_login(corpo_form, titulo, sub, extra="", erro="", aviso=""):
+    return f"""<div class="login-pagina"><div class="login-card">
+      <div class="login-logo">{ICONES["diario"]}</div>
+      <h1>{titulo}</h1><p class="login-sub">{sub}</p>
+      {_aviso_login(erro, aviso)}
+      {corpo_form}{extra}
+    </div></div>"""
+
+
+def pagina_login(escolas_lista, slug_sel="", erro="", aviso=""):
     tag_demo = ('<span class="demo-aviso">Ambiente de demonstração</span>' if config.MODO_DEMO else "")
     bloco_demo = ""
     if config.MODO_DEMO:
-        bloco_demo = ("<details><summary>Acesso de demonstração (dados fictícios)</summary>" + demos_html(escolas_lista)
-                      + '<p style="margin-top:10px">Senhas: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</p></details>')
+        bloco_demo = (f"<details class='acesso-demo'><summary>Acesso de demonstração (dados fictícios)</summary>{demos_html(escolas_lista)}"
+                      '<p style="margin-top:10px">Senhas: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</p></details>')
     slug_sel = slug_sel or config.ESCOLA_SLUG
-    opcoes = "".join(f'<option value="{e(x["slug"])}"{" selected" if x["slug"] == slug_sel else ""}>{e(x["nome"])}</option>'
-                     for x in escolas_lista)
-    aviso = f'<p class="erro">{e(erro)}</p>' if erro else ""
-    arte = f"""<div class="entrada-arte"><div><span class="logo-icone">{ICONES["diario"]}</span></div>
-<div><h1>Bem-vindo ao Professor Online</h1>
-<p>Seu diário de classe, planejamento e notas em um único lugar, com acesso seguro para cada pessoa da escola.</p></div>
-<ul><li><span class="icone">{ICONES["diario"]}</span>Registre aulas e frequência em segundos</li>
-<li><span class="icone">{ICONES["planejamento"]}</span>Planeje com a BNCC e envie para revisão</li>
-<li><span class="icone">{ICONES["boletim"]}</span>Acompanhe notas, médias e faltas da turma</li></ul></div>"""
-    form = f"""<div class="entrada-form"><div class="cartao"><span class="logo-icone">{ICONES["diario"]}</span>
-{tag_demo}<h2>Entrar</h2><p class="sub">{e(NOME)} · {e(config.MUNICIPIO)}</p>{aviso}
-<form method="post" action="/login">
-<label for="escola">Escola</label><select id="escola" name="escola_slug">{opcoes}</select>
-<label for="cpf">CPF</label><input id="cpf" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="username" required>
-<label for="senha">Senha</label><div class="senha"><input id="senha" name="senha" type="password" autocomplete="current-password" required><button type="button" id="ver">Mostrar</button></div>
-<button class="entrar" type="submit">Entrar</button></form>
-<details><summary>Esqueci minha senha</summary>Peça à coordenação da escola para redefinir o seu acesso.</details>
-{bloco_demo}
-<a class="voltar" href="/">← Voltar ao início</a></div></div>
-<script>var c=document.getElementById('cpf'),s=document.getElementById('senha'),v=document.getElementById('ver');
-c.oninput=function(){{c.value=c.value.replace(/\\D/g,'').slice(0,11).replace(/(\\d{{3}})(\\d)/,'$1.$2').replace(/(\\d{{3}})(\\d)/,'$1.$2').replace(/(\\d{{3}})(\\d{{1,2}})$/,'$1-$2')}};
-v.onclick=function(){{var o=s.type==='password';s.type=o?'text':'password';v.textContent=o?'Ocultar':'Mostrar'}};</script>"""
-    return _doc("Entrar", f'<div class="entrada">{arte}{form}</div>')
+    escolha = ""
+    if len(escolas_lista) > 1:
+        opcoes = "".join(f'<option value="{e(x["slug"])}"{" selected" if x["slug"] == slug_sel else ""}>{e(x["nome"])}</option>'
+                         for x in escolas_lista)
+        escolha = f'<label for="escola">Escola</label><select id="escola" name="escola_slug">{opcoes}</select>'
+    else:
+        escolha = f'<input type="hidden" name="escola_slug" value="{e(slug_sel)}">'
+    corpo = f"""{tag_demo}<form method="post" action="/login" class="login-form">
+      {escolha}
+      <label for="cpf">CPF</label><input id="cpf" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="username" required>
+      <label for="senha">Senha</label>
+      <div class="senha"><input id="senha" name="senha" type="password" autocomplete="current-password" required>
+        <button type="button" id="ver" aria-label="Mostrar senha">{ICONES["olho"]}</button></div>
+      <button class="entrar" type="submit">Entrar</button>
+    </form>
+    <button type="button" class="link-acao" onclick="document.getElementById('recuperar').showModal()">Esqueci minha senha</button>
+    <div class="login-ou"><span>ou</span></div>
+    <a class="btn-aluno" href="/login/aluno">{ICONES["escolas"]} Sou Aluno</a>
+    <p class="login-rodape">Problemas para acessar? Entre em contato com a gestão da escola.</p>
+    {bloco_demo}
+    <dialog class="hor-modal" id="recuperar"><div class="hor-head"><b>Recuperar senha</b>
+      <button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
+      <form method="post" action="/login/recuperar" class="reg-form">
+        <p class="sub">Digite seu CPF. A coordenação da escola recebe o pedido e redefine o seu acesso.</p>
+        <label for="cpf-rec">CPF</label><input id="cpf-rec" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" required>
+        <p class="sub recup-nota">Importante: nesta versão o pedido é registrado na secretaria da escola; o e-mail de recuperação ainda não é enviado automaticamente.</p>
+        <div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn" id="enviar-rec" disabled>Enviar</button></div>
+      </form></dialog>
+    <script>
+    (function(){{
+      var c=document.getElementById('cpf'),s=document.getElementById('senha'),v=document.getElementById('ver');
+      function mascara(el){{el.value=el.value.replace(/\\D/g,'').slice(0,11).replace(/(\\d{{3}})(\\d)/,'$1.$2').replace(/(\\d{{3}})(\\d)/,'$1.$2').replace(/(\\d{{3}})(\\d{{1,2}})$/,'$1-$2')}}
+      c.oninput=function(){{mascara(c)}};
+      var r=document.getElementById('cpf-rec'),b=document.getElementById('enviar-rec');
+      r.oninput=function(){{mascara(r);b.disabled=r.value.replace(/\\D/g,'').length!==11}};
+      v.onclick=function(){{var o=s.type==='password';s.type=o?'text':'password';v.setAttribute('aria-label',o?'Ocultar senha':'Mostrar senha')}};
+    }})();
+    </script>"""
+    return _doc("Entrar", _cartao_login(corpo, "Professor Online", f"{e(NOME)} · {e(config.MUNICIPIO)}", erro=erro, aviso=aviso))
+
+
+def pagina_login_aluno(erro="", aviso=""):
+    corpo = """<form method="post" action="/login/aluno" class="login-form">
+      <label for="matricula">Número de matrícula</label><input id="matricula" name="matricula" placeholder="2027.000001" required>
+      <label for="nasc">Data de nascimento</label><input id="nasc" name="nascimento" type="date" required>
+      <button class="entrar" type="submit">Entrar</button></form>
+      <a class="voltar-login" href="/login">← Voltar ao login</a>
+      <p class="login-rodape">Problemas para acessar? Entre em contato com a sua escola.</p>"""
+    return _doc("Acesso do aluno", _cartao_login(corpo, "Acesso do Aluno", "Entre com seu número de matrícula e data de nascimento",
+                                                 erro=erro, aviso=aviso))
