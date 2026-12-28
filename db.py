@@ -971,6 +971,24 @@ def aluno_detalhe(conn, escola_id, aluno_id):
             "turma": turma(conn, escola_id, aluno["turma_id"])}
 
 
+def _contar(valores):
+    mapa = {}
+    for v in valores:
+        mapa[v] = mapa.get(v, 0) + 1
+    return mapa
+
+
+def _aulas_por_dia(conn, escola_id, dias):
+    """Registros de frequencia por dia, dos ultimos `dias` dias (inclui hoje)."""
+    hoje = date.today()
+    ini = (hoje - timedelta(days=dias - 1)).isoformat()
+    rows = conn.execute("SELECT data, COUNT(*) FROM diario_lancamentos WHERE escola_id=? AND data BETWEEN ? AND ? "
+                        "GROUP BY data", (escola_id, ini, hoje.isoformat())).fetchall()
+    mapa = {r[0]: r[1] for r in rows}
+    return [((hoje - timedelta(days=dias - 1 - i)).isoformat(),
+             mapa.get((hoje - timedelta(days=dias - 1 - i)).isoformat(), 0)) for i in range(dias)]
+
+
 def estatisticas_dashboard(conn, escola_id, professor_id=None):
     turmas = turmas_da_escola(conn, escola_id, professor_id)
     hoje = date.today().isoformat()
@@ -1002,6 +1020,14 @@ def estatisticas_dashboard(conn, escola_id, professor_id=None):
         "planos_rascunho": conn.execute(
             "SELECT COUNT(*) FROM planos_aula WHERE escola_id=? AND status='Rascunho'", (escola_id,)).fetchone()[0],
         "por_turma": por_turma,
+        "situacoes": _contar([b["situacao"] for b in boletins]),
+        "aulas_7dias": _aulas_por_dia(conn, escola_id, 7),
+        "planos_contagem": {st: conn.execute(
+            "SELECT COUNT(*) FROM planos_aula p JOIN turmas t ON t.id=p.turma_id WHERE p.escola_id=? AND p.status=?"
+            + (" AND t.ano=?" if ano_ativo(conn, escola_id) else ""),
+            (escola_id, st) + ((ano_ativo(conn, escola_id)["ano"],) if ano_ativo(conn, escola_id) else ())).fetchone()[0]
+            for st in STATUS_PLANO},
+        "planos_kanban": {st: listar_planos(conn, escola_id, professor_id, status=st, limite=3) for st in STATUS_PLANO},
         "top_faltas": sorted(boletins, key=lambda b: b["faltas"], reverse=True)[:5],
         "proximas_avaliacoes": [a for a in avaliacoes_detalhadas(conn, escola_id, professor_id)
                                 if a["data"] and a["data"] >= hoje][:5],

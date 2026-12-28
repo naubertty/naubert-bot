@@ -143,81 +143,197 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
 <div class="conteudo">{_aviso(ctx)}{conteudo}</div></main>{SCRIPT_TOKEN}{JS_TEMA}</body></html>"""
 
 
+DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+ORDEM_SITUACAO = [("Aprovado", "#10b981"), ("Recuperação", "#f59e0b"), ("Abaixo da média", "#f97316"),
+                  ("Risco por faltas", "#ef4444"), ("Sem notas", "#cbd5e1")]
+
+
+def _iniciais(nome):
+    partes = [x for x in str(nome or "").split() if x]
+    return "".join(x[0] for x in partes[:2]).upper() or "?"
+
+
+def _data_br(iso):
+    if not iso:
+        return ""
+    return f"{iso[8:10]}/{iso[5:7]}"
+
+
+def _saudacao():
+    from datetime import datetime, timedelta, timezone
+    h = datetime.now(timezone(timedelta(hours=-3))).hour
+    return "Bom dia" if h < 12 else ("Boa tarde" if h < 18 else "Boa noite")
+
+
+def _semana_html(stats, hoje_iso):
+    from datetime import date as _d, timedelta as _td
+    hoje = _d.fromisoformat(hoje_iso)
+    ini = hoje - _td(days=hoje.weekday())
+    marcas = {pl["data_aula"] for pl in stats.get("planos_proximos", [])}
+    marcas |= {a["data"] for a in stats.get("proximas_avaliacoes", []) if a["data"]}
+    cols = ""
+    for i in range(7):
+        dia = ini + _td(days=i)
+        iso = dia.isoformat()
+        cls = "dia hoje" if iso == hoje_iso else "dia"
+        ponto = '<i class="ponto"></i>' if iso in marcas else '<i class="ponto vazio"></i>'
+        cols += f'<div class="{cls}"><small>{DIAS_CURTOS[i]}</small><b>{dia.day}</b>{ponto}</div>'
+    return f'<div class="semana">{cols}</div>'
+
+
+def _eventos_html(ctx, stats):
+    p = ctx["prefixo"]
+    itens = [(pl["data_aula"], f"Plano · {pl['disciplina']}", pl["turma_nome"], f"{p}/planejamento/{pl['id']}")
+             for pl in stats.get("planos_proximos", [])]
+    itens += [(a["data"], f"Avaliação · {a['titulo']}", a["disciplina"], f"{p}/avaliacoes")
+              for a in stats.get("proximas_avaliacoes", []) if a["data"]]
+    itens.sort(key=lambda x: x[0])
+    if not itens:
+        return '<p class="sub">Nenhum plano ou avaliação para os próximos dias.</p>'
+    return "".join(
+        f'<a class="evento" href="{e(link)}"><span class="evento-data">{_data_br(d)}</span>'
+        f'<span><b>{e(t)}</b><small>{e(sub)}</small></span></a>'
+        for d, t, sub, link in itens[:4])
+
+
+def _donut_html(situacoes):
+    total = sum(situacoes.values())
+    r, circ = 52, 2 * 3.14159265 * 52
+    if not total:
+        return '<div class="donut-vazio">Sem alunos</div>'
+    trechos, acum = "", 0.0
+    for nome, cor in ORDEM_SITUACAO:
+        n = situacoes.get(nome, 0)
+        if not n:
+            continue
+        seg = circ * n / total
+        trechos += (f'<circle r="{r}" cx="70" cy="70" fill="none" stroke="{cor}" stroke-width="16" '
+                    f'stroke-dasharray="{seg:.2f} {circ:.2f}" stroke-dashoffset="{-acum:.2f}"></circle>')
+        acum += seg
+    legenda = "".join(
+        f'<li><span class="bolinha" style="background:{cor}"></span>{e(nome)}<b>{situacoes.get(nome, 0)}</b></li>'
+        for nome, cor in ORDEM_SITUACAO)
+    return (f'<div class="donut-wrap"><svg viewBox="0 0 140 140" class="donut" aria-label="Situação dos alunos">'
+            f'<g transform="rotate(-90 70 70)">{trechos}</g></svg>'
+            f'<div class="donut-centro"><b>{total}</b><small>alunos</small></div></div>'
+            f'<ul class="legenda">{legenda}</ul>')
+
+
+def _barras_html(aulas):
+    if not aulas:
+        return '<p class="sub">Sem registros nos últimos dias.</p>'
+    mx = max([n for _, n in aulas] + [1])
+    cols = ""
+    for iso, n in aulas:
+        from datetime import date as _d
+        nome = DIAS_CURTOS[_d.fromisoformat(iso).weekday()]
+        altura = max(4, round(n * 100 / mx)) if n else 0
+        cols += (f'<div class="bcol"><b>{n}</b><div class="btrilha"><i style="height:{altura}%"></i></div>'
+                 f'<small>{nome}</small></div>')
+    return f'<div class="bgrafico">{cols}</div>'
+
+
+def _kanban_html(ctx, stats):
+    p = ctx["prefixo"]
+    cont = stats.get("planos_contagem", {})
+    tons = {"Rascunho": "cinza", "Pendente": "azul", "Validado": "verde", "Devolvido": "vermelho"}
+    colunas = ""
+    for st in STATUS_PLANO_DASH:
+        cartoes = ""
+        for pl in stats.get("planos_kanban", {}).get(st, []):
+            cartoes += (f'<a class="kcard" href="{p}/planejamento/{pl["id"]}">'
+                        f'<b>{e(pl["disciplina"])}</b><small>{e(pl["turma_nome"])} · {_data_br(pl["data_aula"])}</small>'
+                        f'<span class="kavatar" title="{e(pl["professor_nome"] or "")}">'
+                        f'{e(_iniciais(pl["professor_nome"]))}</span></a>')
+        vazio = '<p class="kvazio">Nenhum plano</p>' if not cartoes else ""
+        colunas += (f'<div class="kcol kcol-{tons.get(st, "cinza")}"><div class="kcol-topo"><b>{e(st)}</b>'
+                    f'<span class="kcont">{cont.get(st, 0)}</span></div>{cartoes}{vazio}</div>')
+    return f'<div class="kanban">{colunas}</div>'
+
+
+STATUS_PLANO_DASH = ["Rascunho", "Pendente", "Validado", "Devolvido"]
+
+
+def _faltas_html(ctx, stats):
+    p = ctx["prefixo"]
+    linhas = ""
+    for b in stats.get("top_faltas", []):
+        linhas += (f'<a class="pessoa" href="{p}/boletim/aluno/{b["aluno"]["id"]}">'
+                   f'<span class="avatar-m">{e(_iniciais(b["aluno"]["nome"]))}</span>'
+                   f'<span class="pessoa-texto"><b>{e(b["aluno"]["nome"])}</b>'
+                   f'<small>{b["faltas"]} falta(s) · {b["justificadas"]} justificada(s)</small></span>'
+                   f'{tag_situacao(b["situacao"])}</a>')
+    return linhas or '<p class="sub">Sem lançamentos de frequência ainda.</p>'
+
+
+def _turmas_html(ctx, stats):
+    p = ctx["prefixo"]
+    linhas = ""
+    for pt in stats.get("por_turma", []):
+        t = pt["turma"]
+        freq = pt["frequencia"]
+        classe = "" if freq is None or freq >= 85 else ("media" if freq >= 75 else "baixa")
+        largura = 0 if freq is None else max(0, min(100, freq))
+        linhas += (f'<a class="turma-linha" href="{p}/boletim?turma_id={t["id"]}">'
+                   f'<div class="turma-topo"><span><b>{e(t["nome"])}</b><small>{pt["alunos"]} alunos · '
+                   f'média {fmt(pt["media"])}</small></span><b class="pct">{fmt(freq) + "%" if freq is not None else "—"}</b></div>'
+                   f'<div class="barra-h"><i class="{classe}" style="width:{largura:.0f}%"></i></div></a>')
+    return linhas or '<p class="sub">Nenhuma turma atribuída.</p>'
+
+
 def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None):
     p, esc_nome = ctx["prefixo"], ctx["escola"]["nome"]
     stats = stats or {}
-    cont_turmas = {pt["turma"]["id"]: pt["alunos"] for pt in stats.get("por_turma", [])}
-    turma_cards = "".join(f"""
-      <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
-      <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small>
-      <div class="turma-meta"><span>👥 {cont_turmas.get(t['id'], 0)} alunos</span><span>📖 Ano {ctx.get("ano", config.ANO_LETIVO)}</span></div>
-      <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">👥 Alunos</a></div></div>"""
-        for t in turmas_lista) or "<p>Nenhuma turma.</p>"
-    # desempenho por turma (media de notas + frequencia), estilo painel de turma dos sistemas escolares
-    linhas_turma = ""
-    for pt in stats.get("por_turma", []):
-        t = pt["turma"]
-        linhas_turma += (f"<tr><td><b>{e(t['nome'])}</b><br><small style='color:#6b7280'>{pt['alunos']} alunos · {pt['planos_semana']} plano(s) na semana</small></td>"
-                         f"<td>{fmt(pt['media'])}</td><td style='min-width:150px'>{barra(pt['frequencia'])}</td>"
-                         f"<td>{pt['faltas']}</td>"
-                         f"<td><a href='{p}/boletim?turma_id={t['id']}'>Boletim</a> · <a href='{p}/diario?turma_id={t['id']}'>Diário</a></td></tr>")
-    top_faltas = "".join(
-        f"<tr><td><a href=\"{p}/boletim/aluno/{b['aluno']['id']}\">{e(b['aluno']['nome'])}</a></td>"
-        f"<td>{b['faltas']} falta(s) ({b['justificadas']} justif.)</td><td style='min-width:130px'>{barra(b['frequencia'])}</td>"
-        f"<td>{tag_situacao(b['situacao'])}</td></tr>" for b in stats.get("top_faltas", [])) or "<tr><td colspan='4'>Sem lançamentos de frequência.</td></tr>"
-    prox_av = "".join(f"<li><b>{e(a['titulo'])}</b> — {e(a['disciplina'])} · {fmt(a['media']) if a['media'] is not None else 'sem notas'} <small style='color:#6b7280'>({e(a['data'])})</small></li>"
-                      for a in stats.get("proximas_avaliacoes", [])) or "<li>Nenhuma avaliação futura.</li>"
-    prox_pl = "".join(f"<li><b>{e(pl['disciplina'])}</b> — {e(pl['turma_nome'])} <small style='color:#6b7280'>({e(pl['data_aula'])})</small> <a href=\"{p}/planejamento/{pl['id']}\">ver plano</a></li>"
-                      for pl in stats.get("planos_proximos", [])) or "<li>Nenhum plano próximo. <a href='" + p + "/planejamento'>Criar plano de aula</a></li>"
-    rec_com = "".join(f"<li><b>{e(c['titulo'])}</b> <small style='color:#6b7280'>· {e(c['criado_em'])}</small></li>"
-                      for c in stats.get("comunicados_recentes", [])) or "<li>Sem comunicados.</li>"
+    ano = ctx.get("ano", config.ANO_LETIVO)
+    hoje = _date.today()
+    primeiro = ctx["usuario"]["nome"].split()[0]
+    atencao = stats.get("em_risco", 0) + stats.get("sem_notas", 0) + stats.get("abaixo_media", 0)
+    freq = stats.get("frequencia_geral")
     alertas = []
     if stats.get("em_risco"):
-        alertas.append(f"⚠ <b>{stats['em_risco']}</b> aluno(s) abaixo de 75% de frequência (<a href='{p}/boletim'>ver boletim</a>)")
+        alertas.append(f'<a href="{p}/boletim"><b>{stats["em_risco"]}</b> aluno(s) abaixo de 75% de frequência</a>')
     if stats.get("sem_notas"):
-        alertas.append(f"✏️ <b>{stats['sem_notas']}</b> aluno(s) ainda sem nenhuma nota (<a href='{p}/notas'>lançar notas</a>)")
+        alertas.append(f'<a href="{p}/notas"><b>{stats["sem_notas"]}</b> aluno(s) sem nenhuma nota</a>')
     if stats.get("abaixo_media"):
-        alertas.append(f"📉 <b>{stats['abaixo_media']}</b> aluno(s) com média abaixo de 6,0")
+        alertas.append(f'<a href="{p}/boletim"><b>{stats["abaixo_media"]}</b> aluno(s) com média abaixo de 6,0</a>')
     if stats.get("planos_rascunho"):
-        alertas.append(f"🗓 <b>{stats['planos_rascunho']}</b> plano(s) em rascunho aguardando revisão (<a href='{p}/planejamento'>planejamento</a>)")
-    caixa_alertas = ("<div class='caixa'><h2>🔎 Conferir antes do relatório</h2>"
-                     "<p class='sub'>Alertas calculados dos lançamentos desta escola</p><ul class='alerta-lista'>"
-                     + "".join(f"<li>{a}</li>" for a in alertas) + "</ul></div>") if alertas else ""
-    conteudo = f"""
-    <section class="hero-escola"><span class="icone-azul">🏫</span><div><h2>{e(esc_nome)}</h2><p>Escola ativa · Secretaria Municipal de Educação de {e(config.MUNICIPIO)} · dados isolados por escola</p></div><span class="ano">Ano letivo {ctx.get("ano", config.ANO_LETIVO)}</span></section>
-    <div class="cards-topo">
-      <div class="card-stat"><div class="stat-topo"><div><small>Turmas</small><div class="num">{resumo['turmas']}</div><span>turmas atribuídas a você</span></div><span class="icone-azul">👥</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Alunos</small><div class="num">{resumo['alunos']}</div><span>alunos nas suas turmas</span></div><span class="icone-azul">🎒</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Aulas</small><div class="num">{resumo.get('aulas_registradas', resumo['aulas_hoje'])}</div><span>registros de diário · {stats.get('faltas_hoje',0)} falta(s) hoje</span></div><span class="icone-azul">📖</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Avaliações</small><div class="num">{resumo['pendentes']}</div><span>notas pendentes · {resumo.get('avaliacoes_total', 0)} avaliação(ões) no total</span></div><span class="icone-azul">🏅</span></div></div>
-    </div>
-    <h2 class="titulo-secao">Acesso Rápido</h2>
-    <div class="acesso">
-      <a href="{p}/turmas"><span class="conta">{total_turmas_escola} na escola</span><span class="icone">👥</span><b>Minhas Turmas</b><small>Visualize turmas, alunos e horários</small><span class="seta">›</span></a>
-      <a href="{p}/diario"><span class="icone">📖</span><b>Diário de Classe</b><small>Registre frequência, faltas e conteúdo</small><span class="seta">›</span></a>
-      <a href="{p}/planejamento"><span class="icone">🗓</span><b>Planejamento</b><small>Planos de aula alinhados à BNCC</small><span class="seta">›</span></a>
-      <a href="{p}/avaliacoes"><span class="conta">{resumo['pendentes']} pendente(s)</span><span class="icone">🏅</span><b>Avaliações</b><small>Provas, trabalhos, notas e médias</small><span class="seta">›</span></a>
-      <a href="{p}/calendario"><span class="icone">📅</span><b>Calendário</b><small>Períodos letivos, eventos e feriados</small><span class="seta">›</span></a>
-      <a href="{p}/comunicados"><span class="icone">✉</span><b>Comunicados</b><small>Ofícios e mensagens da escola</small><span class="seta">›</span></a>
-    </div>
-    <div class="grid3" style="margin-top:18px">
-      <div class="card-stat"><small>Média geral</small><div class="num">{fmt(stats.get('media_geral'))}</div><span>notas lançadas · escala 0–10</span></div>
-      <div class="card-stat"><small>Frequência geral</small><div class="num">{fmt(stats.get('frequencia_geral'))}%</div><span>meta mínima de 75% (LDB)</span>{barra(stats.get('frequencia_geral')) if stats.get('frequencia_geral') is not None else ''}</div>
-      <div class="card-stat"><small>Precisam de atenção</small><div class="num">{stats.get('em_risco',0) + stats.get('sem_notas',0) + stats.get('abaixo_media',0)}</div><span>risco por faltas, sem notas ou abaixo da média</span></div>
-    </div>
-    <div class="grid2" style="margin-top:18px">
-      <div class="caixa"><h2>📊 Desempenho por turma</h2><p class="sub">Média das notas e frequência acumulada registrada</p>
-        <table><tr><th>Turma</th><th>Média</th><th>Frequência</th><th>Faltas</th><th></th></tr>{linhas_turma or '<tr><td colspan="5">Sem turmas.</td></tr>'}</table></div>
-      <div>{caixa_alertas}<div class="caixa"><h2>🚩 Alunos com mais faltas</h2><p class="sub">Clique no aluno para abrir o boletim dele</p>
-        <table><tr><th>Aluno</th><th>Faltas</th><th>Frequência</th><th>Situação</th></tr>{top_faltas}</table></div></div>
-    </div>
-    <div class="grid3">
-      <div class="caixa"><h2>🗓 Próximos planos</h2><ul class="mini-lista">{prox_pl}</ul></div>
-      <div class="caixa"><h2>🏅 Próximas avaliações</h2><ul class="mini-lista">{prox_av}</ul></div>
-      <div class="caixa"><h2>✉ Comunicados recentes</h2><ul class="mini-lista">{rec_com}</ul></div>
-    </div>
-    <div class="caixa"><h2>Minhas Turmas</h2><p class="sub">Turmas atribuídas a você neste ano letivo</p>
-    <div class="grid-turmas">{turma_cards}</div></div>"""
+        alertas.append(f'<a href="{p}/planejamento"><b>{stats["planos_rascunho"]}</b> plano(s) em rascunho</a>')
+    faixa = (f'<div class="faixa-alertas">{"".join(f"<span>{a}</span>" for a in alertas)}</div>') if alertas else ""
+    cabecalho = (f'<div class="dash-topo"><div><h2>{_saudacao()}, {e(primeiro)}!</h2>'
+                 f'<p class="sub">{e(esc_nome)} · ano letivo {ano} · {e(config.MUNICIPIO)}</p></div>'
+                 f'<span class="data-hoje">{DIAS_CURTOS[hoje.weekday()]}, {hoje.day} de {MESES_CURTOS[hoje.month - 1]} de {hoje.year}</span></div>')
+    stats_cards = f"""<div class="kpis">
+  <div class="kpi"><span class="kpi-icone azul">{ICONES["turmas"]}</span><div><small>Turmas</small><b class="num">{resumo['turmas']}</b><span>atribuídas a você</span></div></div>
+  <div class="kpi"><span class="kpi-icone verde">{ICONES["usuarios"]}</span><div><small>Alunos</small><b class="num">{resumo['alunos']}</b><span>nas suas turmas</span></div></div>
+  <div class="kpi"><span class="kpi-icone laranja">{ICONES["boletim"]}</span><div><small>Frequência geral</small><b class="num">{fmt(freq)}%</b><span>meta mínima de 75%</span></div></div>
+  <div class="kpi"><span class="kpi-icone roxo">{ICONES["avaliacoes"]}</span><div><small>Notas pendentes</small><b class="num">{resumo['pendentes']}</b><span>{atencao} aluno(s) precisam de atenção</span></div></div>
+</div>"""
+    linha1 = f"""<div class="linha l1">
+  <section class="caixa"><div class="caixa-topo"><h2>Desempenho por turma</h2><a href="{p}/boletim">Ver boletim</a></div>
+    <div class="turmas-lista">{_turmas_html(ctx, stats)}</div></section>
+  <section class="caixa"><div class="caixa-topo"><h2>Situação dos alunos</h2></div>
+    {_donut_html(stats.get("situacoes", {}))}</section>
+  <section class="caixa"><div class="caixa-topo"><h2>Esta semana</h2><a href="{p}/calendario">Calendário</a></div>
+    {_semana_html(stats, hoje.isoformat())}<div class="eventos">{_eventos_html(ctx, stats)}</div></section>
+</div>"""
+    linha2 = f"""<div class="linha l2">
+  <section class="caixa"><div class="caixa-topo"><h2>Alunos com mais faltas</h2><a href="{p}/boletim">Ver todos</a></div>
+    <div class="pessoas">{_faltas_html(ctx, stats)}</div></section>
+  <section class="caixa"><div class="caixa-topo"><h2>Registros de frequência</h2><small>últimos 7 dias</small></div>
+    {_barras_html(stats.get("aulas_7dias", []))}</section>
+</div>"""
+    quadro = f"""<section class="caixa"><div class="caixa-topo"><h2>Planos de aula</h2>
+    <a href="{p}/planejamento">Abrir planejamento</a></div>{_kanban_html(ctx, stats)}</section>"""
+    acesso = f"""<div class="rapido">
+  <a href="{p}/diario">{ICONES["diario"]}<span>Diário de classe</span></a>
+  <a href="{p}/notas">{ICONES["notas"]}<span>Lançar notas</span></a>
+  <a href="{p}/planejamento">{ICONES["planejamento"]}<span>Planejar aula</span></a>
+  <a href="{p}/avaliacoes">{ICONES["avaliacoes"]}<span>Avaliações</span></a>
+  <a href="{p}/comunicados">{ICONES["comunicados"]}<span>Comunicados</span></a>
+  <a href="{p}/turmas">{ICONES["turmas"]}<span>Minhas turmas</span></a>
+</div>"""
+    conteudo = f"{cabecalho}{faixa}{stats_cards}{acesso}{linha1}{linha2}{quadro}"
     return layout("Dashboard", ctx, conteudo, "dashboard")
 
 
