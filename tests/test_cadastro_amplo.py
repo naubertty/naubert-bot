@@ -125,5 +125,13 @@ class CadastroAmplo(unittest.TestCase):
         self.assertEqual(st, 403)
 
 
+class FiltrosComToken(unittest.TestCase):
+    def test_filtros_nao_usam_submit_programatico(self):
+        # form.submit() nao dispara o evento 'submit' em que a prévia anexa ?s=<token>;
+        # sem o token a navegacao cai no login. Os filtros devem usar requestSubmit().
+        with open(os.path.join(ROOT, "paginas.py"), encoding="utf-8") as f:
+            self.assertNotIn("this.form.submit()", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()

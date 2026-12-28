@@ -627,8 +627,8 @@ def pagina_diario(ctx, turmas_lista, turma_sel, disciplinas, disc_sel, meta_info
     opt_disc = '<option value="">Escolha uma disciplina</option>' + "".join(
         f'<option value="{e(d)}" {"selected" if d == disc_sel else ""}>{e(d)}</option>' for d in disciplinas)
     filtros = f"""<form method="get" action="{p}/diario" class="diario-filtros">
-      <label>Turma: <select name="turma_id" onchange="this.form.submit()"><option value="">Escolha uma turma</option>{opt_turma}</select></label>
-      <label>Disciplina: <select name="disciplina" onchange="this.form.submit()" {'disabled' if not turma_sel else ''}>{opt_disc}</select></label>
+      <label>Turma: <select name="turma_id" onchange="this.form.requestSubmit()"><option value="">Escolha uma turma</option>{opt_turma}</select></label>
+      <label>Disciplina: <select name="disciplina" onchange="this.form.requestSubmit()" {'disabled' if not turma_sel else ''}>{opt_disc}</select></label>
       <noscript><button type="submit" class="btn">Ver</button></noscript></form>"""
     if not turma_sel:
         vazio = ("", "Selecione uma turma", "Escolha uma turma acima para visualizar e gerenciar o diário de classe.")
@@ -734,7 +734,7 @@ def pagina_diario(ctx, turmas_lista, turma_sel, disciplinas, disc_sel, meta_info
       <small>presença, faltas justificadas e nota rápida de {e(data)}</small></summary>
       <form method="get" action="{p}/diario" class="diario-filtros" style="margin-top:12px">
         <input type="hidden" name="turma_id" value="{turma_sel['id']}"><input type="hidden" name="disciplina" value="{e(disc_sel)}">
-        <label>Data: <input type="date" name="data" value="{e(data)}" onchange="this.form.submit()"></label></form>
+        <label>Data: <input type="date" name="data" value="{e(data)}" onchange="this.form.requestSubmit()"></label></form>
       <p class="sub">Neste dia: <b>{presentes}</b> presente(s) · <b>{faltas}</b> falta(s) ({justif} justificada(s)).
       Desmarque “Presente” só para quem faltou. A nota rápida é um registro do dia; as notas oficiais ficam em Notas.</p>
       <form method="post" action="{p}/diario/salvar">
@@ -803,9 +803,9 @@ def pagina_notas(ctx, turmas_lista, turma_sel, disciplinas, disc_sel, bim_sel, b
     op_disc = "".join(f'<option {"selected" if d == disc_sel else ""}>{e(d)}</option>' for d in disciplinas)
     op_bim = "".join(f'<option {"selected" if b == bim_sel else ""}>{e(b)}</option>' for b in bimestres + ["Resultado Final"])
     filtros = f"""<form method="get" action="{p}/notas" class="diario-filtros">
-      <label>Turma: <select name="turma_id" onchange="this.form.submit()">{op_turma}</select></label>
-      <label>Disciplina: <select name="disciplina" onchange="this.form.submit()">{op_disc}</select></label>
-      <label>Bimestre: <select name="bimestre" onchange="this.form.submit()">{op_bim}</select></label>
+      <label>Turma: <select name="turma_id" onchange="this.form.requestSubmit()">{op_turma}</select></label>
+      <label>Disciplina: <select name="disciplina" onchange="this.form.requestSubmit()">{op_disc}</select></label>
+      <label>Bimestre: <select name="bimestre" onchange="this.form.requestSubmit()">{op_bim}</select></label>
       <noscript><button type="submit" class="btn">Ver</button></noscript></form>"""
     if not turma_sel:
         return layout("Avaliações", ctx, f"""{_aviso_msg(msg)}{filtros}
@@ -1190,10 +1190,10 @@ def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, ms
         f'<option value="{s}" {"selected" if s == status_sel else ""}>{PILL_STATUS.get(s, ("", s))[1]}</option>'
         for s in status_lista)
     filtros = f"""<form method="get" action="{p}/planejamento" class="diario-filtros plano-filtros">
-      <label><select name="ano" onchange="this.form.submit()" aria-label="Ano letivo">{op_ano}</select></label>
-      <label><select name="turma_id" onchange="this.form.submit()" aria-label="Turma">{op_turma}</select></label>
-      <label><select name="disciplina" onchange="this.form.submit()" aria-label="Disciplina">{op_disc}</select></label>
-      <label><select name="status" onchange="this.form.submit()" aria-label="Status">{op_status}</select></label>
+      <label><select name="ano" onchange="this.form.requestSubmit()" aria-label="Ano letivo">{op_ano}</select></label>
+      <label><select name="turma_id" onchange="this.form.requestSubmit()" aria-label="Turma">{op_turma}</select></label>
+      <label><select name="disciplina" onchange="this.form.requestSubmit()" aria-label="Disciplina">{op_disc}</select></label>
+      <label><select name="status" onchange="this.form.requestSubmit()" aria-label="Status">{op_status}</select></label>
       <noscript><button type="submit" class="btn">Filtrar</button></noscript></form>"""
 
     modais, linhas = "", ""
