@@ -9,6 +9,7 @@ Arquitetura de "trabalhar simultaneamente":
 import csv
 import hashlib
 import io
+import re
 import os
 import secrets
 import sqlite3
@@ -161,6 +162,17 @@ CREATE TABLE IF NOT EXISTS turma_disciplinas (
     disciplina TEXT NOT NULL,
     professor_id INTEGER REFERENCES usuarios(id),
     UNIQUE(turma_id, disciplina)
+);
+CREATE TABLE IF NOT EXISTS horarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL REFERENCES escolas(id),
+    turma_id INTEGER NOT NULL REFERENCES turmas(id),
+    dia INTEGER NOT NULL,
+    aula INTEGER NOT NULL,
+    hora TEXT NOT NULL DEFAULT '',
+    disciplina TEXT NOT NULL,
+    professor_id INTEGER REFERENCES usuarios(id),
+    UNIQUE(turma_id, dia, aula)
 );
 CREATE TABLE IF NOT EXISTS sessoes (
     token TEXT PRIMARY KEY,
@@ -1344,3 +1356,72 @@ def atualizar_aula(conn, escola_id, aula_id, conteudo, observacoes):
 def excluir_aula(conn, escola_id, aula_id):
     conn.execute("DELETE FROM aulas WHERE id=? AND escola_id=?", (aula_id, escola_id))
     conn.commit()
+
+
+DIAS_HORARIO = [(1, "Seg"), (2, "Ter"), (3, "Qua"), (4, "Qui"), (5, "Sex")]
+AULAS_MAX = 8
+SIGLAS_DISCIPLINA = {
+    "Língua Portuguesa": "PORT", "Matemática": "MAT", "Ciências": "CIEN", "História": "HIST",
+    "Geografia": "GEO", "Arte": "ART", "Educação Física": "EDFIS", "Inglês": "ING",
+    "Ensino Religioso": "REL",
+}
+
+
+def horario_da_turma(conn, escola_id, turma_id):
+    """Grade semanal: {'aulas': {n: hora}, 'celulas': {(dia, aula): {...}}, 'maxima': n}."""
+    linhas = conn.execute(
+        """SELECT h.dia, h.aula, h.hora, h.disciplina,
+                  COALESCE(u.nome, pu.nome) professor_nome
+           FROM horarios h
+           LEFT JOIN usuarios u ON u.id=h.professor_id
+           LEFT JOIN turma_disciplinas td ON td.turma_id=h.turma_id AND td.disciplina=h.disciplina
+           LEFT JOIN usuarios pu ON pu.id=td.professor_id
+           WHERE h.escola_id=? AND h.turma_id=? ORDER BY h.aula, h.dia""",
+        (escola_id, turma_id)).fetchall()
+    aulas, celulas = {}, {}
+    for r in linhas:
+        celulas[(r["dia"], r["aula"])] = {
+            "sigla": SIGLAS_DISCIPLINA.get(r["disciplina"], r["disciplina"][:4].upper()),
+            "disciplina": r["disciplina"], "professor": r["professor_nome"] or ""}
+        if r["hora"] and not aulas.get(r["aula"]):
+            aulas[r["aula"]] = r["hora"]
+        aulas.setdefault(r["aula"], "")
+    maxima = max([4] + list(aulas.keys()))
+    return {"aulas": aulas, "celulas": celulas, "maxima": maxima}
+
+
+def salvar_horario(conn, escola_id, form):
+    turma_id = int(form.get("turma_id") or 0)
+    if not turma(conn, escola_id, turma_id):
+        return False, "Turma inválida."
+    try:
+        dia, aula = int(form.get("dia") or 0), int(form.get("aula") or 0)
+    except ValueError:
+        return False, "Escolha o dia e a aula."
+    if dia not in [d for d, _ in DIAS_HORARIO] or not 1 <= aula <= AULAS_MAX:
+        return False, "Escolha o dia e a aula."
+    disciplina = form.get("disciplina", "")
+    if disciplina not in DISCIPLINAS:
+        return False, "Escolha uma disciplina da lista."
+    hora = _texto(form.get("hora"), 5)
+    if hora and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", hora):
+        return False, "Horário de início inválido (use HH:MM, ex.: 07:15)."
+    prof = int(form.get("professor_id") or 0) or None
+    if prof and not conn.execute("SELECT 1 FROM usuarios WHERE id=? AND escola_id=? AND papel='professor'",
+                                 (prof, escola_id)).fetchone():
+        return False, "Professor inválido para esta escola."
+    conn.execute(
+        """INSERT INTO horarios (escola_id, turma_id, dia, aula, hora, disciplina, professor_id)
+           VALUES (?,?,?,?,?,?,?)
+           ON CONFLICT(turma_id, dia, aula) DO UPDATE SET hora=excluded.hora,
+           disciplina=excluded.disciplina, professor_id=excluded.professor_id""",
+        (escola_id, turma_id, dia, aula, hora, disciplina, prof))
+    conn.commit()
+    return True, "Aula salva no horário."
+
+
+def excluir_horario(conn, escola_id, turma_id, dia, aula):
+    conn.execute("DELETE FROM horarios WHERE escola_id=? AND turma_id=? AND dia=? AND aula=?",
+                 (escola_id, turma_id, dia, aula))
+    conn.commit()
+    return True, "Aula removida do horário."

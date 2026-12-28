@@ -268,6 +268,33 @@ body.recolhido nav a.ativo::before{left:-8px}
 .turma-links{display:flex;gap:10px}
 .turma-links a{color:var(--brand);font-weight:600;text-decoration:none;font-size:13px}
 .turma-links a:hover{text-decoration:underline}
+
+.turma-acoes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.turma-acoes .btn,.turma-acoes button{justify-content:center;width:100%}
+.turma-meta{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-top:10px}
+.hor-modal{border:0;border-radius:18px;padding:0;width:min(680px,94vw);box-shadow:0 30px 60px rgba(15,23,42,.25);color:var(--ink)}
+.hor-modal::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(2px)}
+.hor-modal[open]{animation:horEntra .25s var(--ease)}
+@keyframes horEntra{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+.hor-head{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line)}
+.hor-head b{display:flex;align-items:center;gap:10px;font-size:17px}
+.hor-head .svg{width:20px;height:20px;color:var(--brand)}
+.hor-x{background:none;border:0;font-size:24px;line-height:1;color:var(--muted);cursor:pointer;padding:4px 8px;border-radius:8px}
+.hor-x:hover{background:#f1f5f9;color:var(--ink)}
+.hor-scroll{overflow-x:auto;padding:16px 22px}
+.hor-tab{width:100%;border-collapse:collapse;font-size:13px}
+.hor-tab th{background:#f8fafc;color:var(--ink-2);font-weight:700;padding:10px 6px;border:1px solid var(--line);text-align:center}
+.hor-tab td{border:1px solid var(--line);text-align:center;padding:8px 6px;vertical-align:middle;min-width:92px}
+.hor-aula{background:#fbfcfd;white-space:nowrap}
+.hor-aula b{display:block;color:var(--ink)}
+.hor-aula small{color:var(--muted);font-size:12px}
+.hor-chip{display:inline-block;background:#22c55e;color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:4px 11px;border-radius:999px;box-shadow:0 2px 6px rgba(34,197,94,.3)}
+.hor-prof{display:block;margin-top:4px;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.hor-traco{color:#cbd5e1}
+.hor-foot{display:flex;justify-content:flex-end;padding:14px 22px;border-top:1px solid var(--line)}
+.hor-form{margin-bottom:10px}
+.hor-acoes{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.hor-vazio-txt{padding:18px 22px}
 @media(max-width:760px){.acessos{grid-template-columns:1fr 1fr}.acc{min-height:118px;padding:14px}}
 /* ---------- cadastros (turmas, alunos, disciplinas, aulas) ---------- */
 .cadastro{padding:14px 18px}

@@ -60,7 +60,8 @@ def slug_do_host(host, conn):
 
 
 CADASTRO_ROTAS = {"turmas/salvar", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
-                  "disciplinas/remover", "aulas/salvar", "aulas/excluir"}
+                  "disciplinas/remover", "aulas/salvar", "aulas/excluir",
+                  "horarios/salvar", "horarios/excluir"}
 
 
 def _post_cadastro(h, conn, sessao, eid, prefixo, rota, form):
@@ -80,6 +81,20 @@ def _post_cadastro(h, conn, sessao, eid, prefixo, rota, form):
             return volta("/turmas" if not form.get("turma_id") else f"/turmas/{form.get('turma_id')}", erro)
         db.auditar(conn, eid, uid, "turma salva", f"turma {tid}: {form.get('nome', '')}")
         return volta(f"/turmas/{tid}", "Turma salva.")
+
+    if rota in ("horarios/salvar", "horarios/excluir"):
+        turma_id = int(form.get("turma_id") or 0)
+        if not db.turma(conn, eid, turma_id):
+            return volta("/turmas", "Turma não encontrada nesta escola.")
+        if not gestor:
+            return volta(f"/turmas/{turma_id}", "Apenas a coordenação monta o horário das turmas.")
+        if rota == "horarios/salvar":
+            ok, msg = db.salvar_horario(conn, eid, form)
+        else:
+            ok, msg = db.excluir_horario(conn, eid, turma_id, int(form.get("dia") or 0), int(form.get("aula") or 0))
+        if ok:
+            db.auditar(conn, eid, uid, "horário alterado", f"turma {turma_id}: {rota.split('/')[1]}")
+        return volta(f"/turmas/{turma_id}", msg)
 
     if rota in ("alunos/salvar", "alunos/excluir", "disciplinas/salvar", "disciplinas/remover"):
         turma_id = int(form.get("turma_id") or 0)
@@ -339,9 +354,10 @@ class Handler(BaseHTTPRequestHandler):
                 turmas = db.turmas_da_escola(conn, eid, pid)
                 cont = {t["id"]: len(db.alunos_da_turma(conn, eid, t["id"])) for t in turmas}
                 gestor = sessao["papel"] in ("coordenador", "gestor")
+                horarios = {t["id"]: db.horario_da_turma(conn, eid, t["id"]) for t in turmas}
                 return self._enviar(paginas.pagina_turmas(ctx, turmas, cont,
                                     professores=db.professores_da_escola(conn, eid) if gestor else None,
-                                    pode_criar=gestor, msg=query.get("msg", "")))
+                                    pode_criar=gestor, msg=query.get("msg", ""), horarios=horarios))
 
             m = re.fullmatch(r"turmas/(\d+)", rota)
             if m:
@@ -356,7 +372,8 @@ class Handler(BaseHTTPRequestHandler):
                     ctx, t, db.alunos_da_turma(conn, eid, t["id"]),
                     disciplinas=db.disciplinas_da_turma(conn, eid, t["id"]),
                     professores=db.professores_da_escola(conn, eid),
-                    pode_gerir=gestor, pode_alunos=pode_turma, msg=query.get("msg", "")))
+                    pode_gerir=gestor, pode_alunos=pode_turma, msg=query.get("msg", ""),
+                    grade=db.horario_da_turma(conn, eid, t["id"])))
 
             if rota == "diario":
                 turmas = db.turmas_da_escola(conn, eid, pid)

@@ -4,6 +4,7 @@ import html
 from datetime import date as _date
 
 import config
+from db import AULAS_MAX, DIAS_HORARIO
 from db import DISCIPLINAS as DISCIPLINAS_LISTA
 from tema import CSS_TEMA, ICONES, JS_TEMA
 
@@ -291,14 +292,69 @@ def pagina_preencher(ctx, itens, planos):
     return layout("Área do Professor", ctx, conteudo, "preencher")
 
 
-def pagina_turmas(ctx, turmas_lista, contagens, professores=None, pode_criar=False, msg=""):
+def horario_grade_html(grade):
+    """Grade semanal (Seg a Sex) com siglas coloridas, como na tela de horário do diário."""
+    if not grade or (not grade["celulas"] and not any(grade["aulas"].values())):
+        return ('<p class="sub hor-vazio-txt">Horário ainda não cadastrado. '
+                'A coordenação monta o horário na tela da turma.</p>')
+    cab = "".join(f"<th>{d}</th>" for _, d in DIAS_HORARIO)
+    linhas = ""
+    for n in range(1, grade["maxima"] + 1):
+        hora = grade["aulas"].get(n) or "--:--"
+        celulas = ""
+        for dia, _ in DIAS_HORARIO:
+            c = grade["celulas"].get((dia, n))
+            if c:
+                celulas += (f'<td><span class="hor-chip" title="{e(c["disciplina"])}">{e(c["sigla"])}</span>'
+                            f'<small class="hor-prof">{e(c["professor"])}</small></td>')
+            else:
+                celulas += '<td><span class="hor-traco">–</span></td>'
+        linhas += f'<tr><td class="hor-aula"><b>{n}ª</b><small>{e(hora)}</small></td>{celulas}</tr>'
+    return f'<div class="hor-scroll"><table class="hor-tab"><tr><th>Aula</th>{cab}</tr>{linhas}</table></div>'
+
+
+def horario_editor_html(ctx, turma, grade, professores, disciplinas):
+    p, csrf, tid = ctx["prefixo"], e(ctx["csrf"]), turma["id"]
+    prof_ops = [("", "Professor da disciplina")] + [(x["id"], x["nome"]) for x in professores]
+    dia_ops = [(d, n) for d, n in DIAS_HORARIO]
+    aula_ops = [(n, f"{n}ª aula") for n in range(1, AULAS_MAX + 1)]
+    disc_ops = [(d, d) for d in DISCIPLINAS_LISTA]
+    return (f'<form method="post" action="{p}/horarios/salvar" class="grade-form hor-form">'
+            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{tid}">'
+            + _select("dia", "Dia", dia_ops, 1)
+            + _select("aula", "Aula", aula_ops, 1)
+            + _campo("hora", "Início", extra='placeholder="07:15" maxlength="5"')
+            + _select("disciplina", "Disciplina", disc_ops, DISCIPLINAS_LISTA[0])
+            + _select("professor_id", "Professor", prof_ops)
+            + '<div class="hor-acoes"><button type="submit" class="btn">Salvar aula</button>'
+            + f'<button type="submit" class="btn btn-perigo" formaction="{p}/horarios/excluir">Limpar esta aula</button>'
+            + '</div></form>')
+
+
+def modal_horario(ctx, turma, grade):
+    tid = turma["id"]
+    return (f'<dialog class="hor-modal" id="hor-{tid}"><div class="hor-head"><b>{ICONES["calendario"]} '
+            f'Horário - {e(turma["nome"])}</b>'
+            f'<button type="button" class="hor-x" aria-label="Fechar" '
+            f'onclick="this.closest(\'dialog\').close()">×</button></div>'
+            f'{horario_grade_html(grade)}'
+            f'<div class="hor-foot"><button type="button" class="btn btn-sec" '
+            f'onclick="this.closest(\'dialog\').close()">Fechar</button></div></dialog>')
+
+
+def pagina_turmas(ctx, turmas_lista, contagens, professores=None, pode_criar=False, msg="", horarios=None):
     p = ctx["prefixo"]
+    horarios = horarios or {}
     cards = "".join(f"""
-      <div class="card-turma"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><b>{e(t['nome'])}</b><span class="tag">{'Regente' if t['regente'] else 'Professor'}</span></div>
-      <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small>
-      <div class="turma-meta"><span>👥 {contagens.get(t['id'], 0)} alunos</span><span>📖 Ano {ctx.get("ano", config.ANO_LETIVO)}</span></div>
-      <div class="turma-acoes"><a class="btn" href="{p}/diario?turma_id={t['id']}">📖 Diário</a><a class="btn btn-sec" href="{p}/turmas/{t['id']}">🕘 Horário / alunos</a></div></div>"""
-        for t in turmas_lista) or '<div class="caixa empty"><div class="vazio-icone">👥</div>Nenhuma turma atribuída nesta escola.</div>'
+      <div class="turma-card"><div class="turma-topo"><div><b>{e(t['nome'])}</b>
+      <small>{e(t['serie'])} · Turno: {e(t['turno'])}</small></div>
+      <span class="tag-papel{'' if t['regente'] else ' outro'}">{'Regente' if t['regente'] else 'Professor'}</span></div>
+      <div class="turma-meta"><span>{ICONES['usuarios']} {contagens.get(t['id'], 0)} alunos</span>
+      <span>{ICONES['diario']} Ano {ctx.get("ano", config.ANO_LETIVO)}</span></div>
+      <div class="turma-acoes"><a class="btn btn-sec" href="{p}/diario?turma_id={t['id']}">{ICONES['diario']} Diário</a>
+      <button type="button" class="btn btn-sec" onclick="document.getElementById('hor-{t['id']}').showModal()">{ICONES['calendario']} Horário</button></div>
+      </div>""" for t in turmas_lista) + "".join(modal_horario(ctx, t, horarios.get(t["id"])) for t in turmas_lista)
+    cards = cards or '<div class="caixa empty"><div class="vazio-icone">👥</div>Nenhuma turma atribuída nesta escola.</div>'
     nova = ""
     if pode_criar:
         prof_ops = [("", "Sem regente")] + [(x["id"], x["nome"]) for x in (professores or [])]
@@ -317,7 +373,7 @@ def pagina_turmas(ctx, turmas_lista, contagens, professores=None, pode_criar=Fal
 
 
 def pagina_turma_detalhe(ctx, turma, alunos, disciplinas=None, professores=None, pode_gerir=False,
-                         pode_alunos=False, msg=""):
+                         pode_alunos=False, msg="", grade=None):
     p = ctx["prefixo"]
     disciplinas = disciplinas or []
     professores = professores or []
@@ -386,6 +442,14 @@ def pagina_turma_detalhe(ctx, turma, alunos, disciplinas=None, professores=None,
     tabela_disc = (f'<table><tr><th>Disciplina</th><th>Professor</th><th></th></tr>{disc_linhas}</table>'
                    if disc_linhas else '<p class="sub">Nenhuma disciplina vinculada. Sem vínculo, o professor regente aparece como responsável.</p>')
 
+    if pode_gerir:
+        bloco_horario = (f'<details class="caixa cadastro" open><summary><b>Horário semanal</b> '
+                         f'<small>monte as aulas da semana e confira a grade</small></summary>'
+                         f'{horario_editor_html(ctx, turma, grade, professores, disciplinas)}'
+                         f'{horario_grade_html(grade)}</details>')
+    else:
+        bloco_horario = f'<div class="caixa"><h2>Horário semanal</h2>{horario_grade_html(grade)}</div>'
+
     return layout(f"Turma {turma['nome']}", ctx, f"""{_aviso_msg(msg)}
     <div class="caixa"><h2>{e(turma['nome'])}</h2><p class="sub">{e(turma['serie'] or 'Série não informada')} · {e(turma['turno'] or 'Turno não informado')} · {len(alunos)} aluno(s) · ano {turma['ano']}</p>
     <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
@@ -394,6 +458,7 @@ def pagina_turma_detalhe(ctx, turma, alunos, disciplinas=None, professores=None,
       <a class="btn btn-sec" href="{p}/boletim?turma_id={tid}">Boletim da turma</a>
       <a class="btn btn-sec" href="{p}/planejamento?turma_id={tid}">Planos de aula</a></p></div>
     {editar}
+    {bloco_horario}
     <div class="grid2">
       <div class="caixa"><h2>Alunos</h2><p class="sub">Edite o nome ou a matrícula direto na lista.</p>{tabela_alunos}{novo_aluno}</div>
       <div class="caixa"><h2>Disciplinas e professores</h2><p class="sub">Quem leciona cada disciplina desta turma.</p>{tabela_disc}{disc_form}</div>
