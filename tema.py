@@ -1,4 +1,4 @@
-"""Tema azul e marrom (Escola Paroquial Padre Pio): icones, animacoes e interacoes."""
+"""Tema visual do Professor Online: icones, animacoes e interacoes."""
 
 def _svg(d):
     return ('<svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" '

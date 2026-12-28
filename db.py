@@ -624,8 +624,16 @@ def _bootstrap_producao(conn):
         eid = esc["id"]
         conn.execute("UPDATE escolas SET nome=?, municipio=? WHERE id=?", (config.NOME_ESCOLA, config.MUNICIPIO, eid))
     else:
-        eid = conn.execute("INSERT INTO escolas (slug, nome, municipio) VALUES (?,?,?)",
-                           (config.ESCOLA_SLUG, config.NOME_ESCOLA, config.MUNICIPIO)).lastrowid
+        unicas = conn.execute("SELECT id FROM escolas").fetchall()
+        if len(unicas) == 1:
+            # Mudou o nome ou o slug da escola depois do primeiro deploy: reaproveita a
+            # unica escola existente (dados e acessos preservados) em vez de criar outra.
+            eid = unicas[0]["id"]
+            conn.execute("UPDATE escolas SET slug=?, nome=?, municipio=? WHERE id=?",
+                         (config.ESCOLA_SLUG, config.NOME_ESCOLA, config.MUNICIPIO, eid))
+        else:
+            eid = conn.execute("INSERT INTO escolas (slug, nome, municipio) VALUES (?,?,?)",
+                               (config.ESCOLA_SLUG, config.NOME_ESCOLA, config.MUNICIPIO)).lastrowid
     garantir_anos(conn)
     if config.ADMIN_CPF and not conn.execute("SELECT 1 FROM usuarios WHERE cpf=?", (config.ADMIN_CPF,)).fetchone():
         _usuario(conn, config.ADMIN_NOME, config.ADMIN_CPF, config.ADMIN_SENHA, "coordenador", eid, trocar=1)
@@ -721,12 +729,12 @@ def aviso_bimestres(conn, escola_id):
 def escolas(conn):
     return conn.execute(
         """SELECT e.*, (SELECT COUNT(*) FROM turmas t WHERE t.escola_id=e.id
-                          AND t.ano=COALESCE((SELECT ano FROM anos_letivos al WHERE al.escola_id=e.id AND al.ativo=1), 2026)) turmas,
+                          AND t.ano=COALESCE((SELECT ano FROM anos_letivos al WHERE al.escola_id=e.id AND al.ativo=1), ?)) turmas,
                   (SELECT COUNT(*) FROM alunos a JOIN turmas t2 ON t2.id=a.turma_id WHERE a.escola_id=e.id
-                          AND t2.ano=COALESCE((SELECT ano FROM anos_letivos al2 WHERE al2.escola_id=e.id AND al2.ativo=1), 2026)) alunos,
+                          AND t2.ano=COALESCE((SELECT ano FROM anos_letivos al2 WHERE al2.escola_id=e.id AND al2.ativo=1), ?)) alunos,
                   (SELECT COUNT(*) FROM comunicados c WHERE c.escola_id=e.id) comunicados
-           FROM escolas e ORDER BY CASE WHEN e.slug='escola-paroquial-padre-pio' THEN 0 ELSE 1 END, e.nome"""
-    ).fetchall()
+           FROM escolas e ORDER BY CASE WHEN e.slug=? THEN 0 ELSE 1 END, e.nome"""
+    , (config.ANO_LETIVO, config.ANO_LETIVO, config.ESCOLA_SLUG)).fetchall()
 
 
 def escola_por_slug(conn, slug):
@@ -1132,7 +1140,7 @@ def importar_alunos_csv(conn, escola_id, texto):
     sep = ";" if ";" in linhas[0] else ","
     leitor = csv.DictReader(io.StringIO("\n".join(linhas)), delimiter=sep)
     cfg = ano_ativo(conn, escola_id)
-    ano_import = cfg["ano"] if cfg else 2026
+    ano_import = cfg["ano"] if cfg else config.ANO_LETIVO
     inseridos = ignorados = turmas_criadas = 0
     for linha in leitor:
         nome = (linha.get("nome") or "").strip()

@@ -1,4 +1,4 @@
-"""Pagina inicial publica e login da Escola Paroquial Padre Pio.
+"""Pagina inicial publica e login do Professor Online.
 
 Fica fora do `paginas.py` (area logada) para a raiz do site (`/`) mostrar a
 pagina institucional da escola sem exigir sessao, e o `/login` usar um
@@ -86,7 +86,6 @@ def pagina_login(escolas_lista, slug_sel="", erro=""):
                       + '<p style="margin-top:10px">Senhas: prof123 (professores) · coord123 (coordenação) · admin123 (gestora)</p></details>')
     slug_sel = slug_sel or config.ESCOLA_SLUG
     opcoes = "".join(f'<option value="{e(x["slug"])}"{" selected" if x["slug"] == slug_sel else ""}>{e(x["nome"])}</option>' for x in escolas_lista)
-    demos = "".join(f'<a href="/login-demo/{c}">{e(r)}</a>' for c, *_, r in paginas.LOGIN_DEMO)
     aviso = f'<p class="erro">{e(erro)}</p>' if erro else ""
     return _doc("Entrar", f"""<div class="centro"><div class="cartao"><div class="selo">{SIGLA}</div><h1>Diário de Classe</h1>
 <p class="sub">{NOME}</p>{tag_demo}{aviso}<form method="post" action="/login">

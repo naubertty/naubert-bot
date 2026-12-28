@@ -5,7 +5,7 @@ Como as escolas trabalham simultaneamente num sistema so:
   2. A escola da sessao e resolvida no servidor, nesta ordem:
      caminho /e/<slug>/...  >  subdominio <slug>.dominio  >  escola do login.
   3. Toda consulta filtra por esse escola_id (ver db.py).
-Logo: escola-paroquial-padre-pio.seusite.com e (futura) escola2.seusite.com podem
+Logo: cada escola da rede (ex.: escola-a.seusite.com, escola-b.seusite.com) pode
 apontar para ESTE servidor; e a mesma maquina/base atende as duas ao mesmo tempo.
 
 Rodar:  python3 app.py        (PORTA via variavel PORT, padrao 8000)

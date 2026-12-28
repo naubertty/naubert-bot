@@ -84,6 +84,24 @@ class BancoProducao(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_mudar_nome_nao_duplica_escola(self):
+        """Trocar ESCOLA_NOME/ESCOLA_SLUG depois do deploy reaproveita a escola existente."""
+        original = (config.NOME_ESCOLA, config.ESCOLA_SLUG)
+        conn = db.conectar()
+        try:
+            config.NOME_ESCOLA, config.ESCOLA_SLUG = "Nome Novo da Escola", "nome-novo-escola"
+            db._bootstrap_producao(conn)
+            escolas = conn.execute("SELECT slug, nome FROM escolas").fetchall()
+            self.assertEqual(len(escolas), 1)
+            self.assertEqual(escolas[0]["slug"], "nome-novo-escola")
+            # desfaz para os demais testes
+            config.NOME_ESCOLA, config.ESCOLA_SLUG = original
+            db._bootstrap_producao(conn)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM escolas").fetchone()[0], 1)
+        finally:
+            config.NOME_ESCOLA, config.ESCOLA_SLUG = original
+            conn.close()
+
     def test_bimestre_fechado_bloqueia_e_reabre(self):
         conn = db.conectar()
         try:

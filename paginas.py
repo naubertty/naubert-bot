@@ -299,8 +299,8 @@ def pagina_dashboard(ctx, resumo, turmas_lista, total_turmas_escola, stats=None)
         alertas.append(f"📉 <b>{stats['abaixo_media']}</b> aluno(s) com média abaixo de 6,0")
     if stats.get("planos_rascunho"):
         alertas.append(f"🗓 <b>{stats['planos_rascunho']}</b> plano(s) em rascunho aguardando revisão (<a href='{p}/planejamento'>planejamento</a>)")
-    caixa_alertas = (f"<div class='caixa'><h2>🔎 Conferir antes do relatório</h2>"
-                     f"<p class='sub'>Alertas calculados dos lançamentos desta escola</p><ul class='alerta-lista'>"
+    caixa_alertas = ("<div class='caixa'><h2>🔎 Conferir antes do relatório</h2>"
+                     "<p class='sub'>Alertas calculados dos lançamentos desta escola</p><ul class='alerta-lista'>"
                      + "".join(f"<li>{a}</li>" for a in alertas) + "</ul></div>") if alertas else ""
     conteudo = f"""
     <section class="hero-escola"><span class="icone-azul">🏫</span><div><h2>{e(esc_nome)}</h2><p>Escola ativa · Secretaria Municipal de Educação de {e(config.MUNICIPIO)} · dados isolados por escola</p></div><span class="ano">Ano letivo {ctx.get("ano", config.ANO_LETIVO)}</span></section>
