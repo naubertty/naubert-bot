@@ -93,6 +93,15 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
     data TEXT,
     pendentes_correcao INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS recuperacao_final (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    turma_id INTEGER NOT NULL,
+    disciplina TEXT NOT NULL,
+    aluno_id INTEGER NOT NULL,
+    nota REAL NOT NULL,
+    UNIQUE(turma_id, disciplina, aluno_id)
+);
 CREATE TABLE IF NOT EXISTS notas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     escola_id INTEGER NOT NULL,
@@ -213,7 +222,7 @@ ESCOLA_PRINCIPAL_NOME = "ESCOLA PAROQUIAL PADRE PIO"
 ESCOLA_PRINCIPAL_SLUG_ANTIGO = "pedro-martins-filho"
 ESCOLA_PRINCIPAL_NOME_ANTIGO = "U I PEDRO MARTINS FILHO"
 # Regra escolar FICTÍCIA/de demonstração (ajustável à norma da rede):
-MEDIA_APROVACAO = 6.0
+MEDIA_APROVACAO = float(config.MEDIA_MINIMA)
 MEDIA_RECUPERACAO_MIN = 4.0
 FREQUENCIA_MINIMA = 75.0
 
@@ -237,6 +246,7 @@ def _migrar(conn):
         "diario_lancamentos": [("justificada", "INTEGER NOT NULL DEFAULT 0")],
         "avaliacoes": [("disciplina", "TEXT NOT NULL DEFAULT 'Matemática'"),
                        ("bimestre", "TEXT NOT NULL DEFAULT '1º Bimestre'"),
+                       ("peso", "REAL NOT NULL DEFAULT 1"),
                        ("descricao", "TEXT NOT NULL DEFAULT ''")],
         "planos_aula": [("parecer", "TEXT NOT NULL DEFAULT ''"),
                         ("parecer_por", "INTEGER"),
@@ -912,13 +922,17 @@ def criar_avaliacao(conn, escola_id, form):
     if not turma_row:
         return None
     total = len(alunos_da_turma(conn, escola_id, turma_row["id"]))
+    try:
+        peso = min(10.0, max(0.1, float((form.get("peso") or "1").replace(",", "."))))
+    except ValueError:
+        peso = 1.0
     cur = conn.execute(
-        """INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, disciplina, bimestre, descricao, data, pendentes_correcao)
-           VALUES (?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO avaliacoes (escola_id, turma_id, titulo, tipo, disciplina, bimestre, descricao, data, pendentes_correcao, peso)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (escola_id, turma_row["id"], form.get("titulo", "").strip() or "Avaliação sem título",
          form.get("tipo") or "Prova", form.get("disciplina") or "Matemática",
          form.get("bimestre") or _bimestre_atual(), form.get("descricao", ""),
-         form.get("data") or None, total))
+         form.get("data") or None, total, peso))
     conn.commit()
     return cur.lastrowid
 
@@ -1490,3 +1504,124 @@ def salvar_anexo(conn, escola_id, plano_id, nome, caminho):
                  (nome, caminho, plano_id, escola_id))
     conn.commit()
     return antigo["arquivo_caminho"] if antigo else ""
+
+
+def _valor_nota(bruto):
+    """Nota 0-10 (aceita virgula). Retorna (valor, erro) ; vazio -> (None, None)."""
+    texto = (bruto or "").replace(",", ".").strip()
+    if texto == "":
+        return None, None
+    try:
+        v = float(texto)
+    except ValueError:
+        return None, "invalida"
+    if not 0 <= v <= 10:
+        return None, "fora"
+    return round(v, 2), None
+
+
+def medias_bimestre(conn, escola_id, turma_id, disciplina, bimestre):
+    """Media ponderada (pelo peso) de cada aluno nas avaliacoes do bimestre/disciplina."""
+    rows = conn.execute(
+        """SELECT n.aluno_id, n.nota, COALESCE(a.peso, 1) peso FROM notas n
+           JOIN avaliacoes a ON a.id=n.avaliacao_id
+           WHERE n.escola_id=? AND a.turma_id=? AND a.disciplina=? AND a.bimestre=?""",
+        (escola_id, turma_id, disciplina, bimestre)).fetchall()
+    soma, pesos = {}, {}
+    for r in rows:
+        soma[r["aluno_id"]] = soma.get(r["aluno_id"], 0) + r["nota"] * r["peso"]
+        pesos[r["aluno_id"]] = pesos.get(r["aluno_id"], 0) + r["peso"]
+    return {aid: round(soma[aid] / pesos[aid], 2) for aid in soma if pesos[aid] > 0}
+
+
+def frequencia_aluno(conn, escola_id, aluno_id):
+    lanc = conn.execute("SELECT presente FROM diario_lancamentos WHERE escola_id=? AND aluno_id=?",
+                        (escola_id, aluno_id)).fetchall()
+    if not lanc:
+        return None
+    presentes = sum(1 for l in lanc if l["presente"])
+    return round(presentes / len(lanc) * 100, 1)
+
+
+def situacao_final(mf, freq, tem_recuperacao):
+    if mf is None:
+        return "Sem notas"
+    if freq is not None and freq < FREQUENCIA_MINIMA:
+        return "Reprovado por faltas"
+    if mf >= MEDIA_APROVACAO:
+        return "Aprovado"
+    if not tem_recuperacao and mf >= MEDIA_RECUPERACAO_MIN:
+        return "Recuperação final"
+    return "Reprovado"
+
+
+def resultado_final(conn, escola_id, turma_id, disciplina):
+    """Resultado final por aluno: 1o a 4o bimestre, media anual (MA), frequencia, recuperacao (RF), media final (MF)."""
+    bimestres = {b: medias_bimestre(conn, escola_id, turma_id, disciplina, b) for b in BIMESTRES}
+    rf = {r["aluno_id"]: r["nota"] for r in conn.execute(
+        "SELECT aluno_id, nota FROM recuperacao_final WHERE escola_id=? AND turma_id=? AND disciplina=?",
+        (escola_id, turma_id, disciplina)).fetchall()}
+    linhas = []
+    for aluno in alunos_da_turma(conn, escola_id, turma_id):
+        notas_b = [bimestres[b].get(aluno["id"]) for b in BIMESTRES]
+        validas = [x for x in notas_b if x is not None]
+        ma = round(sum(validas) / len(validas), 1) if validas else None
+        recup = rf.get(aluno["id"])
+        mf = ma if (ma is None or recup is None) else round((ma + recup) / 2, 1)
+        freq = frequencia_aluno(conn, escola_id, aluno["id"])
+        linhas.append({"aluno": aluno, "bimestres": notas_b, "ma": ma, "freq": freq, "rf": recup, "mf": mf,
+                       "situacao": situacao_final(mf, freq, recup is not None)})
+    return linhas
+
+
+def salvar_grade_notas(conn, escola_id, turma_id, bimestre, form):
+    """Notas da grade (campos nota_<avaliacao>_<aluno>). Vazio apaga a nota."""
+    avaliacoes_ids = {r["id"] for r in conn.execute(
+        "SELECT id FROM avaliacoes WHERE escola_id=? AND turma_id=? AND bimestre=?",
+        (escola_id, turma_id, bimestre)).fetchall()}
+    alunos_ids = {a["id"] for a in alunos_da_turma(conn, escola_id, turma_id)}
+    salvas = apagadas = ignoradas = 0
+    for chave, valor in form.items():
+        m = re.fullmatch(r"nota_(\d+)_(\d+)", chave)
+        if not m:
+            continue
+        av, al = int(m.group(1)), int(m.group(2))
+        if av not in avaliacoes_ids or al not in alunos_ids:
+            ignoradas += 1
+            continue
+        nota, erro = _valor_nota(valor)
+        if erro:
+            ignoradas += 1
+            continue
+        if nota is None:
+            conn.execute("DELETE FROM notas WHERE escola_id=? AND avaliacao_id=? AND aluno_id=?", (escola_id, av, al))
+            apagadas += 1
+            continue
+        conn.execute(
+            """INSERT INTO notas (escola_id, avaliacao_id, aluno_id, turma_id, nota) VALUES (?,?,?,?,?)
+               ON CONFLICT(avaliacao_id, aluno_id) DO UPDATE SET nota=excluded.nota""",
+            (escola_id, av, al, turma_id, nota))
+        salvas += 1
+    conn.commit()
+    return {"salvas": salvas, "apagadas": apagadas, "ignoradas": ignoradas}
+
+
+def salvar_recuperacao_final(conn, escola_id, turma_id, disciplina, form):
+    alunos_ids = [a["id"] for a in alunos_da_turma(conn, escola_id, turma_id)]
+    salvas = ignoradas = 0
+    for aid in alunos_ids:
+        nota, erro = _valor_nota(form.get(f"rf_{aid}"))
+        if erro:
+            ignoradas += 1
+            continue
+        if nota is None:
+            conn.execute("DELETE FROM recuperacao_final WHERE turma_id=? AND disciplina=? AND aluno_id=?",
+                         (turma_id, disciplina, aid))
+            continue
+        conn.execute(
+            """INSERT INTO recuperacao_final (escola_id, turma_id, disciplina, aluno_id, nota) VALUES (?,?,?,?,?)
+               ON CONFLICT(turma_id, disciplina, aluno_id) DO UPDATE SET nota=excluded.nota""",
+            (escola_id, turma_id, disciplina, aid, nota))
+        salvas += 1
+    conn.commit()
+    return {"salvas": salvas, "ignoradas": ignoradas}

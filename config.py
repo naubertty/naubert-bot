@@ -65,3 +65,6 @@ def validar():
     if not os.environ.get("ESCOLA_NOME"):
         avisos.append("ESCOLA_NOME nao definido: usando 'Escola Municipal'.")
     return avisos
+
+# Media minima para aprovacao (escala 0-10). Padrao 6,0; a escola pode usar 7,0 (MEDIA_MINIMA=7).
+MEDIA_MINIMA = float(os.environ.get("MEDIA_MINIMA", "6.0").replace(",", "."))

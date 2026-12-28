@@ -445,25 +445,39 @@ class Handler(BaseHTTPRequestHandler):
                     lista_com = [c for c in lista_com if busca in (c["titulo"] or "").lower() or busca in (c["corpo"] or "").lower()]
                 return self._enviar(paginas.pagina_comunicados(ctx, lista_com, query.get("msg", ""), busca))
 
-            if rota == "notas":
+            if rota == "avaliacoes":
+                qs = urllib.parse.urlencode(query)
+                return self._redirect(f"{prefixo}/notas" + (f"?{qs}" if qs else ""))
+
+            if rota in ("notas", "notas/imprimir"):
+                cfg_n = db.ano_ativo(conn, eid)
+                ano_n = cfg_n["ano"] if cfg_n else config.ANO_LETIVO
                 turmas = db.turmas_da_escola(conn, eid, pid)
-                lista = db.avaliacoes_detalhadas(conn, eid, pid)
-                sel = None
-                if query.get("avaliacao_id"):
-                    sel = db.avaliacao_por_id(conn, eid, int(query["avaliacao_id"]))
-                    if sel and pid:
-                        trow = db.turma(conn, eid, sel["turma_id"] or 0)
-                        if trow and trow["professor_id"] != pid:
-                            sel = None
-                if not sel and lista:
-                    # ?turma_id= vindo da turma: abre a avaliacao mais recente da turma
-                    if query.get("turma_id"):
-                        sel = next((a for a in lista if a["turma_id"] == int(query["turma_id"])), lista[0])
-                    else:
-                        sel = lista[0]
-                alunos = db.alunos_da_turma(conn, eid, sel["turma_id"]) if sel and sel["turma_id"] else []
-                notas_map = db.notas_da_avaliacao(conn, eid, sel["id"]) if sel else {}
-                return self._enviar(paginas.pagina_notas(ctx, turmas, lista, sel, alunos, notas_map, db.DISCIPLINAS, db.BIMESTRES, query.get("msg", "")))
+                turma_sel = db.turma(conn, eid, int(query["turma_id"])) if (query.get("turma_id") or "").isdigit() else None
+                if turma_sel and pid and not db.professor_pode_turma(conn, eid, turma_sel["id"], pid):
+                    turma_sel = None
+                disc_q = query.get("disciplina", "")
+                if rota == "notas/imprimir":
+                    if not turma_sel:
+                        return self._enviar("Turma não encontrada nesta escola.", status=404)
+                    linhas_p = db.resultado_final(conn, eid, turma_sel["id"], disc_q)
+                    return self._enviar(paginas.pagina_resultado_impressao(turma_sel, disc_q, linhas_p, ano_n))
+                fechados = {b for b, v in db.bimestres_status(conn, eid, ano_n).items() if v}
+                disciplinas = db.disciplinas_do_diario(conn, eid, turma_sel["id"]) if turma_sel else []
+                disciplinas = disciplinas or list(db.DISCIPLINAS)
+                disc_sel = disc_q if disc_q in disciplinas else disciplinas[0]
+                bim_sel = query.get("bimestre") or db.BIMESTRES[0]
+                if bim_sel not in db.BIMESTRES + ["Resultado Final"]:
+                    bim_sel = db.BIMESTRES[0]
+                alunos = db.alunos_da_turma(conn, eid, turma_sel["id"]) if turma_sel else []
+                avs = [a for a in db.avaliacoes_detalhadas(conn, eid, pid)
+                       if turma_sel and a["turma_id"] == turma_sel["id"] and a["disciplina"] == disc_sel
+                       and (bim_sel == "Resultado Final" or a["bimestre"] == bim_sel)] if turma_sel else []
+                notas_por_av = {a["id"]: db.notas_da_avaliacao(conn, eid, a["id"]) for a in avs}
+                final = db.resultado_final(conn, eid, turma_sel["id"], disc_sel) if (turma_sel and bim_sel == "Resultado Final") else None
+                return self._enviar(paginas.pagina_notas(ctx, turmas, turma_sel, disciplinas, disc_sel, bim_sel,
+                                                         db.BIMESTRES, fechados, alunos, avs, notas_por_av,
+                                                         final, query.get("msg", "")))
 
             if rota == "boletim":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -679,6 +693,8 @@ class Handler(BaseHTTPRequestHandler):
             elif rota == "notas/salvar":
                 av_b = db.avaliacao_por_id(conn, eid, int(form.get("avaliacao_id") or 0))
                 bloqueio = db.mensagem_bloqueio(conn, eid, bimestre=av_b["bimestre"]) if av_b else None
+            elif rota in ("notas/salvar_grade", "notas/criar"):
+                bloqueio = db.mensagem_bloqueio(conn, eid, bimestre=form.get("bimestre") or None)
             if bloqueio:
                 return self._redirect(f"{prefixo}/{rota.split('/')[0]}?msg=" + urllib.parse.quote(bloqueio))
 
@@ -715,11 +731,32 @@ class Handler(BaseHTTPRequestHandler):
                 conn.commit()
                 return self._redirect(f"{prefixo}/comunicados?msg=" + urllib.parse.quote("Comunicado publicado."))
 
+            if rota in ("notas/salvar_grade", "notas/salvar_rf"):
+                tid_n = int(form.get("turma_id") or 0)
+                if not db.turma(conn, eid, tid_n) or (sessao["papel"] == "professor" and not db.professor_pode_turma(conn, eid, tid_n, sessao["uid"])):
+                    return self._redirect(f"{prefixo}/notas?msg=" + urllib.parse.quote("Turma inválida para este professor."))
+                disc_n = form.get("disciplina", "")
+                if rota == "notas/salvar_grade":
+                    bim_n = form.get("bimestre", "")
+                    res = db.salvar_grade_notas(conn, eid, tid_n, bim_n, form)
+                    db.auditar(conn, eid, sessao["uid"], "notas lançadas", f"turma {tid_n} {disc_n} {bim_n}: {res['salvas']} nota(s)")
+                    msg = f"Notas salvas: {res['salvas']} lançada(s)" + (f", {res['apagadas']} apagada(s)" if res["apagadas"] else "") + (f", {res['ignoradas']} ignorada(s) (fora de 0–10)." if res["ignoradas"] else ".")
+                else:
+                    bim_n = "Resultado Final"
+                    res = db.salvar_recuperacao_final(conn, eid, tid_n, disc_n, form)
+                    db.auditar(conn, eid, sessao["uid"], "recuperação final", f"turma {tid_n} {disc_n}: {res['salvas']} nota(s)")
+                    msg = f"Recuperação final salva: {res['salvas']} aluno(s)" + (f", {res['ignoradas']} ignorada(s) (fora de 0–10)." if res["ignoradas"] else ".")
+                qs_n = urllib.parse.urlencode({"turma_id": tid_n, "disciplina": disc_n, "bimestre": bim_n, "msg": msg})
+                return self._redirect(f"{prefixo}/notas?{qs_n}")
+
             if rota == "notas/criar":
                 novo_id = db.criar_avaliacao(conn, eid, form)
                 if novo_id:
                     db.auditar(conn, eid, sessao["uid"], "avaliação criada", form.get("titulo", ""))
-                    return self._redirect(f"{prefixo}/notas?avaliacao_id={novo_id}&msg=" + urllib.parse.quote("Avaliação criada. Lance as notas abaixo."))
+                    qs_c = urllib.parse.urlencode({"turma_id": form.get("turma_id", ""), "disciplina": form.get("disciplina", ""),
+                                                   "bimestre": form.get("bimestre", ""),
+                                                   "msg": "Avaliação criada. Lance as notas abaixo."})
+                    return self._redirect(f"{prefixo}/notas?{qs_c}")
                 return self._redirect(f"{prefixo}/notas?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
 
             if rota == "notas/salvar":

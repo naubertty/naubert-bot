@@ -5,7 +5,9 @@ import urllib.parse
 from datetime import date as _date
 
 import config
-from db import AULAS_MAX, DIAS_HORARIO, NIVEL_ENSINO_PADRAO
+from db import AULAS_MAX, DIAS_HORARIO, NIVEL_ENSINO_PADRAO, MEDIA_APROVACAO, FREQUENCIA_MINIMA, BIMESTRES
+BIMESTRES_LISTA = BIMESTRES
+FREQUENCIA_MINIMA_CFG = FREQUENCIA_MINIMA
 import db
 from db import DISCIPLINAS as DISCIPLINAS_LISTA
 from tema import CSS_TEMA, ICONES, JS_TEMA
@@ -18,12 +20,12 @@ CSS = ""
 NAV_PRINCIPAL = [
     ("dashboard", "Dashboard", "▦"), ("preencher", "Área do Professor", "✎"), ("turmas", "Minhas Turmas", "👥"),
     ("diario", "Diário de Classe", "📖"), ("planejamento", "Planejamento", "🗓"),
-    ("avaliacoes", "Avaliações", "🏅"), ("calendario", "Calendário", "📅"),
+    ("notas", "Avaliações", "🏅"), ("calendario", "Calendário", "📅"),
     ("comunicados", "Comunicados", "✉"), ("batepapo", "Bate-Papo", "💬"),
     ("tutorial", "Tutorial", "❔"),
 ]
 NAV_GESTAO = [
-    ("notas", "Lançar Notas", "✏️"), ("boletim", "Boletim", "🎓"),
+    ("boletim", "Boletim", "🎓"),
 ]
 NAV_REDE = [
     ("escolas", "Escolas conectadas", "🏫"), ("importar", "Importar do EduGestão", "⤒"),
@@ -760,61 +762,246 @@ def tag_status_plano(s):
     return f'<span class="{cor}">{e(s or "Rascunho")}</span>'
 
 
-def pagina_notas(ctx, turmas_lista, avaliacoes_lista, avaliacao_sel, alunos, notas_map, disciplinas, bimestres, msg=""):
+COMPETENCIAS_BNCC = [
+    "Conhecimento", "Pensamento Científico, Crítico e Criativo", "Repertório Cultural", "Comunicação",
+    "Cultura Digital", "Trabalho e Projeto de Vida", "Argumentação", "Autoconhecimento e Autocuidado",
+    "Empatia e Cooperação", "Responsabilidade e Cidadania",
+]
+TIPOS_PERIODO = ["Bimestral"]
+EXTENSOES_ANEXO = (".pdf", ".doc", ".docx", ".odt", ".png", ".jpg", ".jpeg")
+PILL_STATUS = {"Validado": ("pill-aprovado", "Aprovado"), "Pendente": ("pill-pendente", "Pendente"),
+               "Devolvido": ("pill-revisao", "Em revisão"), "Rascunho": ("pill-rascunho", "Rascunho")}
+
+
+def _pill_tipo(tipo):
+    return f'<span class="pill pill-tipo">{e(tipo or "Prova")}</span>'
+
+
+def _media_pond(notas_por_av, avaliacoes, aluno_id):
+    soma = peso = 0.0
+    for av in avaliacoes:
+        n = notas_por_av.get(av["id"], {}).get(aluno_id)
+        if n is not None:
+            p_ = float(av["peso"] or 1)
+            soma += n * p_
+            peso += p_
+    return round(soma / peso, 1) if peso else None
+
+
+def pagina_notas(ctx, turmas_lista, turma_sel, disciplinas, disc_sel, bim_sel, bimestres, fechados,
+                 alunos, avaliacoes, notas_por_av, final_linhas=None, msg=""):
     p = ctx["prefixo"]
-    op_turmas = "".join(f'<option value="{t["id"]}" {"selected" if (avaliacao_sel and t["id"]==avaliacao_sel["turma_id"]) or (not avaliacao_sel and turmas_lista and t["id"]==turmas_lista[0]["id"]) else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
-    op_disc = "".join(f"<option>{e(d)}</option>" for d in disciplinas)
-    op_bim = "".join(f"<option{' selected' if i==0 else ''}>{e(b)}</option>" for i, b in enumerate(bimestres))
-    op_av = "".join(f'<option value="{a["id"]}" {"selected" if avaliacao_sel and a["id"]==avaliacao_sel["id"] else ""}>{e(a["titulo"])} ({e(a["disciplina"])})</option>' for a in avaliacoes_lista)
-    linhas_lista = ""
-    for a in avaliacoes_lista:
-        turma_nome = a["turma_nome"] or "—"
-        if a["pendentes_correcao"]:
-            badge = '<span class="tag tag-amarela">' + str(a["pendentes_correcao"]) + " pendente(s)</span>"
-        else:
-            badge = '<span class="tag">completo</span>'
-        linhas_lista += (f"<tr><td><b>{e(a['titulo'])}</b><br><small style='color:#6b7280'>{e(a['descricao'] or '')}</small></td>"
-                         f"<td>{e(turma_nome)}</td><td>{e(a['disciplina'])}<br><small>{e(a['bimestre'])}</small></td><td>{e(a['data'] or '—')}</td>"
-                         f"<td>{fmt(a['media'])}</td><td>{a['lancadas']}/{a['total_alunos']}</td>"
-                         f"<td>{badge}</td>"
-                         f"<td><a href='{p}/notas?avaliacao_id={a['id']}'>Lançar notas</a></td></tr>")
-    lancar = ""
-    if avaliacao_sel:
-        linhas_alunos = ""
-        for aluno in alunos:
-            atual = notas_map.get(aluno["id"])
-            valor = fmt(atual) if atual is not None else ""
-            linhas_alunos += (f"<tr><td>{e(aluno['nome'])}</td><td>{e(aluno['matricula'])}</td>"
-                              f"<td><input name=\"nota_{aluno['id']}\" value=\"{e(valor)}\" inputmode=\"decimal\" placeholder=\"0 a 10\" style='width:110px'></td></tr>")
-        lancar = f"""<div class="caixa"><h2>✏️ Lançar notas — {e(avaliacao_sel['titulo'])}</h2>
-        <p class="sub">{e(avaliacao_sel['disciplina'])} · {e(avaliacao_sel['bimestre'])} · {e(avaliacao_sel['tipo'])} · data {e(avaliacao_sel['data'] or '—')} · média atual {fmt(sum(notas_map.values())/len(notas_map) if notas_map else None)}</p>
-        <form method="get" action="{p}/notas" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
-          <div style="flex:2;min-width:240px"><label>Trocar avaliação</label><select name="avaliacao_id">{op_av}</select></div>
-          <div><button type="submit" class="btn-sec">Carregar</button></div></form>
-        <form method="post" action="{p}/notas/salvar" style="margin-top:16px">
-          <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-          <input type="hidden" name="avaliacao_id" value="{avaliacao_sel['id']}">
-          <table><tr><th>Aluno</th><th>Matrícula</th><th>Nota (0–10)</th></tr>{linhas_alunos}</table>
-          <p style="margin-top:14px"><button type="submit">Salvar notas</button>
-          <a class="btn btn-sec" href="{p}/boletim?turma_id={avaliacao_sel['turma_id']}">Ver boletim da turma</a></p></form></div>"""
-    conteudo = f"""
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
-    <div class="caixa"><h2>Nova avaliação</h2><p class="sub">Crie a prova/trabalho e depois lance a nota de cada aluno nela.</p>
-    <form method="post" action="{p}/notas/criar"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-    <div class="form-grid">
-      <div><label>Turma</label><select name="turma_id">{op_turmas}</select></div>
-      <div><label>Título da avaliação</label><input name="titulo" required placeholder="Ex.: Prova de Matemática — Unidade I"></div>
-      <div><label>Disciplina</label><select name="disciplina">{op_disc}</select></div>
-      <div><label>Tipo</label><select name="tipo"><option>Prova</option><option>Trabalho</option><option>Atividade</option><option>Exercício</option><option>Simulado</option></select></div>
-      <div><label>Bimestre</label><select name="bimestre">{op_bim}</select></div>
-      <div><label>Data</label><input type="date" name="data"></div>
-      <div class="form-cheio"><label>Descrição (opcional)</label><input name="descricao" placeholder="Conteúdo cobrado, critérios de correção..."></div>
-    </div><p style="margin-top:16px"><button type="submit">Criar avaliação</button></p></form></div>
-    {lancar}
-    <div class="caixa"><h2>Avaliações desta escola</h2><p class="sub">Média calculada das notas lançadas (escala 0–10).</p>
-    <table><tr><th>Avaliação</th><th>Turma</th><th>Disciplina</th><th>Data</th><th>Média</th><th>Lançadas</th><th>Status</th><th></th></tr>
-    {linhas_lista or '<tr><td colspan="8">Nenhuma avaliação criada.</td></tr>'}</table></div>"""
-    return layout("Notas", ctx, conteudo, "notas")
+    csrf = e(ctx["csrf"])
+    eh_final = bim_sel == "Resultado Final"
+    op_turma = "".join(f'<option value="{t["id"]}" {"selected" if turma_sel and t["id"] == turma_sel["id"] else ""}>{e(t["nome"])}</option>'
+                       for t in turmas_lista)
+    op_disc = "".join(f'<option {"selected" if d == disc_sel else ""}>{e(d)}</option>' for d in disciplinas)
+    op_bim = "".join(f'<option {"selected" if b == bim_sel else ""}>{e(b)}</option>' for b in bimestres + ["Resultado Final"])
+    filtros = f"""<form method="get" action="{p}/notas" class="diario-filtros">
+      <label>Turma: <select name="turma_id" onchange="this.form.submit()">{op_turma}</select></label>
+      <label>Disciplina: <select name="disciplina" onchange="this.form.submit()">{op_disc}</select></label>
+      <label>Bimestre: <select name="bimestre" onchange="this.form.submit()">{op_bim}</select></label>
+      <noscript><button type="submit" class="btn">Ver</button></noscript></form>"""
+    if not turma_sel:
+        return layout("Avaliações", ctx, f"""{_aviso_msg(msg)}{filtros}
+          <div class="caixa diario-vazio"><div class="vazio-icone">{ICONES["avaliacoes"]}</div>
+          <h2>Selecione uma turma</h2><p class="sub">Escolha uma turma acima para gerenciar as avaliações e notas.</p></div>""", "notas")
+
+    fechado = bim_sel in fechados and not eh_final
+    banner = (f'<div class="aviso-bim aviso-bim-erro">{ICONES["cadeado"]} <div><b>Bimestre fechado pela gestão</b><br>'
+              f'O {e(bim_sel.split(" ")[0])} bimestre está fechado. Os registros deste período ficam somente leitura. '
+              f'Procure a gestão da escola para reabrir.</div></div>') if fechado else ""
+
+    # indicadores da visao atual
+    if eh_final and final_linhas is not None:
+        medias = [l["mf"] for l in final_linhas if l["mf"] is not None]
+        aprovados = sum(1 for l in final_linhas if l["situacao"] == "Aprovado")
+        reprovados = sum(1 for l in final_linhas if l["situacao"].startswith("Reprovado"))
+        total_alunos = len(final_linhas)
+    else:
+        medias_bim = [_media_pond(notas_por_av, avaliacoes, a["id"]) for a in alunos]
+        medias = [m for m in medias_bim if m is not None]
+        aprovados = sum(1 for m in medias if m >= MEDIA_APROVACAO)
+        reprovados = sum(1 for m in medias if m < MEDIA_APROVACAO)
+        total_alunos = len(alunos)
+    media_turma = fmt(round(sum(medias) / len(medias), 1)) if medias else "—"
+    cards = (_kpi_nota("usuarios", total_alunos, "Total de alunos")
+             + _kpi_nota("sol", aprovados, "Aprovados", "ok")
+             + _kpi_nota("avaliacoes", reprovados, "Reprovados", "erro")
+             + _kpi_nota("diario", media_turma, "Média da turma"))
+
+    if eh_final:
+        corpo = _bloco_resultado_final(ctx, turma_sel, disc_sel, final_linhas or [], csrf)
+        modais = ""
+    else:
+        corpo, modais = _bloco_bimestre(ctx, turma_sel, disc_sel, bim_sel, alunos, avaliacoes, notas_por_av,
+                                        fechado, csrf, disciplinas, bimestres, turmas_lista)
+    conteudo = f"""{_aviso_msg(msg)}{filtros}{banner}
+    <div class="kpis4 kpis-notas">{cards}</div>
+    {corpo}{modais}"""
+    return layout("Avaliações", ctx, conteudo, "notas")
+
+
+def _kpi_nota(icone, valor, rotulo, tom=""):
+    return (f'<div class="kpi4 kpi-nota {("kpi-" + tom) if tom else ""}"><div><small>{rotulo}</small>'
+            f'<b>{valor}</b></div><span class="kpi4-icone">{ICONES[icone]}</span></div>')
+
+
+def _bloco_bimestre(ctx, turma, disc, bim, alunos, avaliacoes, notas_por_av, fechado, csrf, disciplinas,
+                    bimestres, turmas_lista):
+    p = ctx["prefixo"]
+    modais = ""
+    linhas = ""
+    for av in avaliacoes:
+        try:
+            data_br = _date.fromisoformat(av["data"]).strftime("%d/%m/%Y") if av["data"] else "—"
+        except (TypeError, ValueError):
+            data_br = av["data"] or "—"
+        linhas += (f'<tr><td>{_pill_tipo(av["tipo"])}</td><td><b>{e(av["titulo"])}</b></td><td>{data_br}</td>'
+                   f'<td>10</td><td>{fmt(float(av["peso"] or 1))}</td>'
+                   f'<td><button type="button" class="olho" aria-label="Ver avaliação" '
+                   f'onclick="document.getElementById(\'av-{av["id"]}\').showModal()">{ICONES["olho"]}</button></td></tr>')
+        linhas_notas = ""
+        for i, al in enumerate(alunos, 1):
+            nota = notas_por_av.get(av["id"], {}).get(al["id"])
+            linhas_notas += (f'<tr><td class="num-col">{i}</td><td>{e(al["nome"])}</td>'
+                             f'<td class="nota-col">{fmt(nota) if nota is not None else "—"}</td></tr>')
+        modais += (f'<dialog class="hor-modal reg-modal" id="av-{av["id"]}"><div class="hor-head"><b>{e(av["titulo"])} {_pill_tipo(av["tipo"])}</b>'
+                   f'<button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest(\'dialog\').close()">×</button></div>'
+                   f'<div class="reg-corpo"><div class="reg-info"><div><small>Data</small><b>{data_br}</b></div>'
+                   f'<div><small>Bimestre</small><b>{e(av["bimestre"])}</b></div><div><small>Nota máxima</small><b>10</b></div>'
+                   f'<div><small>Peso</small><b>{fmt(float(av["peso"] or 1))}</b></div></div>'
+                   f'<h4>Notas dos alunos</h4><div class="freq-scroll"><table class="freq-tab">{linhas_notas}</table></div></div>'
+                   f'<div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest(\'dialog\').close()">Fechar</button></div></dialog>')
+    tabela_av = (f'<div class="reg-scroll"><table class="reg-tab"><tr><th>Tipo</th><th>Título</th><th>Data</th>'
+                 f'<th>Nota máx.</th><th>Peso</th><th></th></tr>{linhas}</table></div>'
+                 if avaliacoes else '<p class="vazio-td">Nenhuma avaliação neste bimestre ainda.</p>')
+    op_turma = "".join(f'<option value="{t["id"]}" {"selected" if t["id"] == turma["id"] else ""}>{e(t["nome"])}</option>'
+                       for t in turmas_lista)
+    op_disc = "".join(f'<option {"selected" if d == disc else ""}>{e(d)}</option>' for d in disciplinas)
+    op_bim = "".join(f'<option {"selected" if b == bim else ""}>{e(b)}</option>' for b in bimestres)
+    op_tipo = "".join(f"<option>{t}</option>" for t in ["Prova", "Trabalho", "Atividade", "Exercício", "Simulado"])
+    nova = ""
+    if not fechado:
+        nova = (f'<button type="button" class="btn btn-novo" onclick="document.getElementById(\'nova-av\').showModal()">+ Nova avaliação</button>'
+                f'<dialog class="hor-modal" id="nova-av"><div class="hor-head"><b>Nova avaliação</b>'
+                f'<button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest(\'dialog\').close()">×</button></div>'
+                f'<form method="post" action="{p}/notas/criar" class="reg-form"><input type="hidden" name="csrf" value="{csrf}">'
+                f'<div class="form-grid"><div><label>Turma</label><select name="turma_id">{op_turma}</select></div>'
+                f'<div><label>Disciplina</label><select name="disciplina">{op_disc}</select></div>'
+                f'<div><label>Tipo</label><select name="tipo">{op_tipo}</select></div>'
+                f'<div><label>Bimestre</label><select name="bimestre">{op_bim}</select></div>'
+                f'<div class="form-cheio"><label>Título da avaliação *</label><input name="titulo" required placeholder="Ex.: Prova de Matemática — Unidade I"></div>'
+                f'<div><label>Data</label><input type="date" name="data"></div>'
+                f'<div><label>Peso</label><input name="peso" value="1" inputmode="decimal"></div></div>'
+                f'<div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest(\'dialog\').close()">Cancelar</button>'
+                f'<button type="submit" class="btn">Criar avaliação</button></div></form></dialog>')
+    # resumo: uma coluna por avaliacao, com campo para lancar/corrigir
+    cab = "".join(f'<th>{e(av["titulo"])}<small>Peso {fmt(float(av["peso"] or 1))}</small></th>' for av in avaliacoes)
+    linhas_res = ""
+    for i, al in enumerate(alunos, 1):
+        celulas = ""
+        for av in avaliacoes:
+            v = notas_por_av.get(av["id"], {}).get(al["id"])
+            if fechado:
+                celulas += f'<td class="nota-col">{fmt(v) if v is not None else "—"}</td>'
+            else:
+                celulas += (f'<td><input class="nota-input" name="nota_{av["id"]}_{al["id"]}" '
+                            f'value="{fmt(v) if v is not None else ""}" inputmode="decimal" placeholder="0–10"></td>')
+        media = _media_pond(notas_por_av, avaliacoes, al["id"])
+        linhas_res += (f'<tr><td class="num-col">{i}</td><td class="disc-nome">{e(al["nome"])}</td>{celulas}'
+                       f'<td class="media-col"><b>{fmt(media) if media is not None else "—"}</b></td></tr>')
+    if avaliacoes and alunos:
+        tabela_res = (f'<div class="reg-scroll"><table class="reg-tab resumo-tab"><tr><th>Nº</th><th>Aluno</th>{cab}'
+                      f'<th>Média</th></tr>{linhas_res}</table></div>')
+    else:
+        tabela_res = '<p class="vazio-td">Crie uma avaliação para lançar as notas dos alunos.</p>'
+    botao_salvar = "" if (fechado or not avaliacoes or not alunos) else '<button type="submit" class="btn">Salvar notas</button>'
+    form_res = (f'<form method="post" action="{p}/notas/salvar_grade">'
+                f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="turma_id" value="{turma["id"]}">'
+                f'<input type="hidden" name="bimestre" value="{e(bim)}"><input type="hidden" name="disciplina" value="{e(disc)}">'
+                f'{tabela_res}<div class="acoes-res">{botao_salvar}</div></form>')
+    corpo = f"""<section class="caixa"><div class="reg-topo"><div><h2>{ICONES["avaliacoes"]} Avaliações — {e(bim)}</h2>
+      <p class="sub">{e(turma["nome"])} • {e(turma["serie"] or "")} • {e(turma["turno"] or "")} • {e(disc)}</p></div>{nova}</div>
+      {tabela_av}</section>
+    <section class="caixa"><div class="reg-topo"><div><h2>Resumo de Notas — {e(bim)}</h2>
+      <p class="sub">Notas de 0 a 10. A média do bimestre pondera cada avaliação pelo seu peso.</p></div></div>
+      {form_res}</section>"""
+    return corpo, modais
+
+
+def _bloco_resultado_final(ctx, turma, disc, linhas, csrf):
+    p = ctx["prefixo"]
+    cab_bim = "".join(f"<th>{b.split(' ')[0]}B</th>" for b in BIMESTRES_LISTA)
+    corpo_linhas = ""
+    for i, l in enumerate(linhas, 1):
+        bims = "".join(f"<td>{fmt(v) if v is not None else '—'}</td>" for v in l["bimestres"])
+        rf_val = fmt(l["rf"]) if l["rf"] is not None else ""
+        classe = "sit-ok" if l["situacao"] == "Aprovado" else ("sit-erro" if l["situacao"].startswith("Reprovado") else "sit-aviso")
+        corpo_linhas += (f'<tr><td class="num-col">{i}</td><td class="disc-nome">{e(l["aluno"]["nome"])}</td>{bims}'
+                         f'<td><b>{fmt(l["ma"]) if l["ma"] is not None else "—"}</b></td>'
+                         f'<td>{fmt(l["freq"]) + "%" if l["freq"] is not None else "—"}</td>'
+                         f'<td><input class="nota-input" name="rf_{l["aluno"]["id"]}" value="{rf_val}" inputmode="decimal" placeholder="—"></td>'
+                         f'<td><b>{fmt(l["mf"]) if l["mf"] is not None else "—"}</b></td>'
+                         f'<td><span class="pill {classe}">{e(l["situacao"])}</span></td></tr>')
+    tabela = (f'<div class="reg-scroll"><table class="reg-tab resumo-tab"><tr><th>Nº</th><th>Aluno</th>{cab_bim}'
+              f'<th>MA</th><th>Freq.</th><th>RF</th><th>MF</th><th>Situação</th></tr>{corpo_linhas}</table></div>'
+              if linhas else '<p class="vazio-td">Nenhum aluno cadastrado nesta turma.</p>')
+    return f"""<section class="caixa"><div class="reg-topo"><div class="rf-cab"><div class="logo-box">LOGO</div><div>
+      <h2>{ICONES["avaliacoes"]} Resultado Final — {e(turma["nome"])}</h2>
+      <p class="sub">{e(turma["nome"])} • {e(turma["serie"] or "")} • {e(turma["turno"] or "")} • {e(disc)} • {config.ANO_LETIVO}</p></div></div>
+      <div class="rf-botoes"><a class="btn btn-sec" href="{p}/notas/imprimir?turma_id={turma["id"]}&disciplina={urllib.parse.quote(disc)}" target="_blank">Imprimir</a></div></div>
+      <form method="post" action="{p}/notas/salvar_rf"><input type="hidden" name="csrf" value="{csrf}">
+      <input type="hidden" name="turma_id" value="{turma["id"]}"><input type="hidden" name="disciplina" value="{e(disc)}">
+      {tabela}
+      <div class="acoes-res"><button type="submit" class="btn">Salvar recuperação final</button></div></form>
+      <p class="sub legenda-rf"><b>MA</b> = média anual (média dos bimestres) · <b>RF</b> = recuperação final · <b>MF</b> = média final (quando há RF, MF = média entre MA e RF) ·
+      Frequência mínima {fmt(config_freq_min())}% · Média mínima para aprovação {fmt(MEDIA_APROVACAO_CFG())}.</p></section>"""
+
+
+def config_freq_min():
+    return FREQUENCIA_MINIMA_CFG
+
+
+def MEDIA_APROVACAO_CFG():
+    return config.MEDIA_MINIMA
+
+
+def pagina_resultado_impressao(turma, disciplina, linhas, ano):
+    """Versao para impressao do resultado final (sem menu)."""
+    cab_bim = "".join(f"<th>{b.split(' ')[0]}B</th>" for b in BIMESTRES_LISTA)
+    corpo = ""
+    for i, l in enumerate(linhas, 1):
+        bims = "".join(f"<td>{fmt(v) if v is not None else '—'}</td>" for v in l["bimestres"])
+        corpo += (f"<tr><td>{i}</td><td class='al'>{e(l['aluno']['nome'])}</td>{bims}"
+                  f"<td>{fmt(l['ma']) if l['ma'] is not None else '—'}</td>"
+                  f"<td>{fmt(l['freq']) + '%' if l['freq'] is not None else '—'}</td>"
+                  f"<td>{fmt(l['rf']) if l['rf'] is not None else '—'}</td>"
+                  f"<td><b>{fmt(l['mf']) if l['mf'] is not None else '—'}</b></td>"
+                  f"<td>{e(l['situacao'])}</td></tr>")
+    return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Resultado Final — {e(turma['nome'])}</title>
+<style>
+body{{font-family:Arial,Helvetica,sans-serif;color:#111;margin:24px;font-size:12px}}
+.topo{{display:flex;align-items:center;gap:16px;border:1px solid #ccc;padding:10px 14px}}
+.logo-box{{width:90px;height:50px;border:1px dashed #999;display:flex;align-items:center;justify-content:center;color:#777;font-size:11px}}
+.cab{{text-align:center;flex:1}} .cab small{{display:block;color:#444}}
+h1{{font-size:17px;text-align:center;margin:18px 0 2px}} .sub{{text-align:center;color:#555;margin:0 0 12px}}
+table{{width:100%;border-collapse:collapse}} th,td{{border:1px solid #bbb;padding:5px 6px;text-align:center}}
+th{{background:#f3f4f6}} td.al{{text-align:left}}
+.leg{{margin-top:12px;font-size:11px;color:#333;line-height:1.6}}
+.acoes{{margin-bottom:12px}} @media print{{.acoes{{display:none}} body{{margin:8mm}}}}
+</style></head><body>
+<div class="acoes"><button onclick="window.print()">Imprimir</button></div>
+<div class="topo"><div class="logo-box">LOGO</div><div class="cab">
+<small>PREFEITURA MUNICIPAL DE {e(config.MUNICIPIO.split('/')[0].upper())}</small>
+<b>{e(config.NOME_ESCOLA.upper())}</b><small>Secretaria Municipal de Educação</small></div><div style="width:90px"></div></div>
+<h1>Resultado Final — {e(turma['nome'])} — {e(turma['serie'] or '')} — {e(disciplina)}</h1>
+<p class="sub">Turno: {e(turma['turno'] or '—')} • Ano Letivo: {ano}</p>
+<table><tr><th>Nº</th><th>Aluno</th>{cab_bim}<th>MA</th><th>Freq.</th><th>RF</th><th>MF</th><th>Situação</th></tr>{corpo}</table>
+<div class="leg"><b>Legenda:</b> MA = Média Anual · RF = Recuperação Final · MF = Média Final · Freq. = Frequência (%)<br>
+Frequência mínima: {fmt(FREQUENCIA_MINIMA_CFG)}% (LDB — Lei nº 9.394/1996, Art. 24, VI)<br>
+Média mínima para aprovação: {fmt(config.MEDIA_MINIMA)}</div>
+</body></html>"""
 
 
 def pagina_boletim(ctx, turmas_lista, turma_sel, linhas):
@@ -870,85 +1057,6 @@ def pagina_aluno_boletim(ctx, detalhe):
       <div class="caixa"><h2>📖 Faltas registradas</h2><table style="margin-top:10px"><tr><th>Data</th><th>Tipo</th></tr>{faltas}</table></div>
     </div>"""
     return layout("Boletim do aluno", ctx, conteudo, "boletim")
-
-
-def pagina_avaliacoes(ctx, lista, pendentes_total, filtros=None, resumo=None, turmas_lista=None, disciplinas=None, bimestres=None):
-    p = ctx["prefixo"]
-    filtros = filtros or {}
-    turmas_lista = turmas_lista or []
-    disciplinas = disciplinas or sorted({a["disciplina"] for a in lista if a["disciplina"]})
-    bimestres = bimestres or sorted({a["bimestre"] for a in lista if a["bimestre"]})
-
-    def marcado(nome, valor):
-        return " selected" if str(filtros.get(nome) or "") == str(valor or "") else ""
-
-    def data_br(valor):
-        if valor and len(str(valor)) == 10:
-            return f"{valor[8:10]}/{valor[5:7]}/{valor[0:4]}"
-        return valor or "—"
-
-    op_turmas = "<option value=''>Todas as turmas</option>" + "".join(
-        f'<option value="{t["id"]}"{marcado("turma_id", t["id"])}>{e(t["nome"])} - {e(t["serie"])} ({e(ctx["escola"]["nome"])})</option>'
-        for t in turmas_lista)
-    op_disc = "<option value=''>Todas as disciplinas</option>" + "".join(
-        f'<option{marcado("disciplina", d)}>{e(d)}</option>' for d in disciplinas)
-    op_bim = "<option value=''>Todos os bimestres</option>" + "".join(
-        f'<option{marcado("bimestre", b)}>{e(b)}</option>' for b in bimestres)
-
-    secoes = ""
-    for bim in bimestres:
-        grupo = [a for a in lista if a["bimestre"] == bim]
-        if not grupo:
-            continue
-        linhas = ""
-        for a in grupo:
-            linhas += (
-                f"<tr><td><span class='tag'>{e(a['tipo'])}</span></td>"
-                f"<td><b>{e(a['titulo'])}</b><br><small style='color:#7b8aa0'>{e(a['descricao'] or '')}</small></td>"
-                f"<td>{e(a['turma_nome'] or '—')}<br><small style='color:#7b8aa0'>{e(a['disciplina'])}</small></td>"
-                f"<td>{e(data_br(a['data']))}</td><td>10</td><td>1</td>"
-                f"<td>{fmt(a['media'])}<br><small style='color:#7b8aa0'>{a['lancadas']}/{a['total_alunos']} nota(s)</small></td>"
-                f"<td><a href='{p}/notas?avaliacao_id={a['id']}'>👁 Ver / lançar notas</a></td></tr>")
-        secoes += f"""<div class="caixa"><h2>🏅 Avaliações — {e(bim)}</h2>
-        <p class="sub">{len(grupo)} avaliação(ões) · nota máxima 10 · peso 1 · {pendentes_total} nota(s) pendente(s) nesta escola</p>
-        <table><tr><th>Tipo</th><th>Título</th><th>Turma / disciplina</th><th>Data</th><th>Nota Máx</th><th>Peso</th><th>Média</th><th>Ações</th></tr>{linhas}</table></div>"""
-    if not secoes:
-        secoes = '<div class="caixa empty"><div class="vazio-icone">🏅</div>Nenhuma avaliação encontrada com esses filtros.<br><a href="' + p + '/notas">Criar uma avaliação e lançar notas</a></div>'
-
-    resumo_html = ""
-    if resumo and resumo.get("avaliacoes"):
-        avs = resumo["avaliacoes"]
-        cab = "".join(f"<th>{e(a['titulo'])}<br><small>Peso 1</small></th>" for a in avs)
-        linhas_resumo = ""
-        for i, linha in enumerate(resumo.get("linhas", []), 1):
-            aluno = linha["aluno"]
-            notas = linha.get("notas", {})
-            celulas = "".join(f"<td>{fmt(notas.get(a['id'])) if notas.get(a['id']) is not None else '—'}</td>" for a in avs)
-            linhas_resumo += f"<tr><td>{i}</td><td><b>{e(aluno['nome'])}</b></td>{celulas}<td class='media'>{fmt(linha.get('media'))}</td></tr>"
-        resumo_html = f"""<div class="caixa"><h2>Resumo de Notas — {e(resumo.get('bimestre', ''))}</h2>
-        <p class="sub">{e(resumo.get('turma_nome', ''))} · {e(resumo.get('disciplina', ''))} · média aritmética das avaliações do grupo</p>
-        <table class="resumo-notas"><tr><th>Nº</th><th>Aluno</th>{cab}<th>Média</th></tr>{linhas_resumo or '<tr><td colspan="99">Sem alunos.</td></tr>'}</table></div>"""
-
-    conteudo = f"""
-    <div class="caixa"><form method="get" action="{p}/avaliacoes" class="filtro-barra">
-      <div style="flex:2;min-width:240px"><label>Turma</label><select name="turma_id">{op_turmas}</select></div>
-      <div style="flex:1;min-width:180px"><label>Disciplina</label><select name="disciplina">{op_disc}</select></div>
-      <div style="flex:1;min-width:160px"><label>Bimestre</label><select name="bimestre">{op_bim}</select></div>
-      <div><button type="submit">Filtrar</button></div><div><a class="btn btn-sec" href="{p}/avaliacoes">Limpar</a></div></form></div>
-    <div class="ok">📌 Para lançar ou corrigir notas, clique em <b>Ver / lançar notas</b>. As médias e o resumo abaixo são calculados das notas salvas nesta escola.</div>
-    {secoes}{resumo_html}"""
-    return layout("Avaliações", ctx, conteudo, "avaliacoes")
-
-
-COMPETENCIAS_BNCC = [
-    "Conhecimento", "Pensamento Científico, Crítico e Criativo", "Repertório Cultural", "Comunicação",
-    "Cultura Digital", "Trabalho e Projeto de Vida", "Argumentação", "Autoconhecimento e Autocuidado",
-    "Empatia e Cooperação", "Responsabilidade e Cidadania",
-]
-TIPOS_PERIODO = ["Bimestral"]
-EXTENSOES_ANEXO = (".pdf", ".doc", ".docx", ".odt", ".png", ".jpg", ".jpeg")
-PILL_STATUS = {"Validado": ("pill-aprovado", "Aprovado"), "Pendente": ("pill-pendente", "Pendente"),
-               "Devolvido": ("pill-revisao", "Em revisão"), "Rascunho": ("pill-rascunho", "Rascunho")}
 
 
 def _valor_plano(plano, campo, padrao=""):
