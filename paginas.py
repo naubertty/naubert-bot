@@ -1,5 +1,4 @@
 """Paginas HTML do clone (visual refinado a partir das referencias do Professor Online)."""
-import calendar as _calendario
 import html
 import urllib.parse
 from datetime import date as _date
@@ -8,6 +7,7 @@ import config
 from db import AULAS_MAX, DIAS_HORARIO, NIVEL_ENSINO_PADRAO, MEDIA_APROVACAO, FREQUENCIA_MINIMA, BIMESTRES
 BIMESTRES_LISTA = BIMESTRES
 FREQUENCIA_MINIMA_CFG = FREQUENCIA_MINIMA
+import calendario
 import db
 from db import DISCIPLINAS as DISCIPLINAS_LISTA
 from tema import CSS_TEMA, ICONES, JS_TEMA
@@ -491,9 +491,10 @@ MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "
 DIAS_LONGOS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
 
-def meta_diario(slots, ano_cfg):
+def meta_diario(slots, ano_cfg, eventos=None):
     """Meta de aulas por disciplina e mes: aulas previstas no horario em cada dia letivo do ano."""
-    ano, inicio, fim, _fer, _ri, _rf, eh_letivo = calendario_letivo(ano_cfg)
+    ano, inicio, fim, res_cal = calendario_letivo(ano_cfg, eventos)
+    eh_letivo = res_cal["eh_letivo"]
     por_dia = {}
     for s_ in slots:
         por_dia.setdefault(s_["dia"], []).append((s_["disciplina"], s_["n"]))
@@ -1341,131 +1342,130 @@ def pagina_comunicados(ctx, lista, msg="", busca=""):
     return layout("Comunicados", ctx, conteudo, "comunicados")
 
 
-def _pascoa(ano):
-    """Domingo de Pascoa (computus gregoriano) p/ feriados moveis."""
-    a, b, c = ano % 19, ano // 100, ano % 100
-    d, e2 = b // 4, b % 4
-    f = (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i, k = c // 4, c % 4
-    l = (32 + 2 * e2 + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l) // 451
-    mes = (h + l - 7 * m + 114) // 31
-    dia = ((h + l - 7 * m + 114) % 31) + 1
-    from datetime import date as _d
-    return _d(ano, mes, dia)
+def calendario_letivo(ano_cfg, eventos=None):
+    """Ano, inicio, fim e resumo do calendario (compartilhado com o Diario de Classe)."""
+    ano = ano_cfg["ano"] if ano_cfg else config.ANO_LETIVO
+    inicio, fim = calendario.datas_do_ano(ano_cfg, ano, _date(ano, 2, 1), _date(ano, 12, 15))
+    if eventos is None:
+        eventos = calendario.eventos_padrao(ano, inicio, fim)
+    r = calendario.resumo(ano, inicio, fim, eventos)
+    return ano, inicio, fim, r
 
 
-def calendario_letivo(ano_cfg):
-    """Ano letivo, feriados nacionais, recesso de julho e a regra de dia letivo (compartilhado)."""
-    from datetime import timedelta as _td
-    if ano_cfg:
-        ano = ano_cfg["ano"]
-        try:
-            inicio = _date.fromisoformat(ano_cfg["inicio"])
-            fim = _date.fromisoformat(ano_cfg["fim"])
-        except Exception:
-            inicio, fim = _date(ano, 2, 3), _date(ano, 12, 17)
-    else:
-        ano = config.ANO_LETIVO
-        inicio, fim = _date(ano, 2, 1), _date(ano, 12, 15)
-    pascoa = _pascoa(ano)
-    feriados = {}
-    for (m, d, nome) in [(1, 1, "Confraternização Universal"), (4, 21, "Tiradentes"), (5, 1, "Dia do Trabalho"),
-                         (9, 7, "Independência"), (10, 12, "Nossa Senhora Aparecida"), (11, 2, "Finados"),
-                         (11, 15, "Proclamação da República"), (11, 20, "Dia da Consciência Negra"), (12, 25, "Natal")]:
-        feriados[_date(ano, m, d)] = nome
-    feriados[pascoa - _td(days=47)] = "Carnaval"
-    feriados[pascoa - _td(days=2)] = "Sexta-feira da Paixão"
-    feriados[pascoa + _td(days=60)] = "Corpus Christi"
-    recesso_ini, recesso_fim = _date(ano, 7, 13), _date(ano, 7, 31)
-
-    def eh_letivo(d):
-        return inicio <= d <= fim and d.weekday() < 5 and d not in feriados and not (recesso_ini <= d <= recesso_fim)
-    return ano, inicio, fim, feriados, recesso_ini, recesso_fim, eh_letivo
-
-
-def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, aulas_lista=None, ano_cfg=None):
-    from datetime import timedelta as _td
-    meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
+MESES_ANO = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
              "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
-    ano, inicio, fim, feriados, recesso_ini, recesso_fim, eh_letivo = calendario_letivo(ano_cfg)
 
-    classes, textos = {}, {}
-    d = inicio
-    total_letivos = 0
-    letivos_mes = {m: 0 for m in range(1, 13)}
-    while d <= fim:
-        if eh_letivo(d):
-            total_letivos += 1
-            letivos_mes[d.month] += 1
-        d += _td(days=1)
-    for dt, nome in sorted(feriados.items()):
-        if inicio <= dt <= fim:
-            classes[(dt.month, dt.day)] = "feriado"
-            textos.setdefault(dt.month, []).append(f"{dt.day:02d} — {nome}")
-    d = recesso_ini
-    while d <= recesso_fim:
-        classes[(d.month, d.day)] = "ferias"
-        d += _td(days=1)
-    textos.setdefault(recesso_ini.month, []).append("13 a 31 — Recesso escolar")
-    classes[(inicio.month, inicio.day)] = "especial"
-    textos.setdefault(inicio.month, []).append(f"{inicio.day:02d} — Início do ano letivo")
-    classes[(fim.month, fim.day)] = "especial"
-    textos.setdefault(fim.month, []).append(f"{fim.day:02d} — Encerramento do ano letivo")
 
-    cards_mes = ""
-    cal = _calendario.Calendar(firstweekday=6)
+def _data_br(d):
+    return d.strftime("%d/%m/%Y")
+
+
+def _periodo_txt(ev):
+    if ev["ini"] == ev["fim"]:
+        return f"{ev['ini'].day:02d}"
+    if ev["ini"].month == ev["fim"].month:
+        return f"{ev['ini'].day:02d} a {ev['fim'].day:02d}"
+    return f"{ev['ini'].day:02d}/{ev['ini'].month:02d} a {ev['fim'].day:02d}/{ev['fim'].month:02d}"
+
+
+def _chip_tipo(tipo, cor):
+    return f'<span class="cal-chip"><i style="background:{cor}"></i>{e(tipo)}</span>'
+
+
+def pagina_calendario(ctx, ano, inicio, fim, eventos, pode_editar=False, msg=""):
+    p = ctx["prefixo"]
+    r = calendario.resumo(ano, inicio, fim, eventos)
+    total = r["total"]
+    meta = ("✓ Atingida" if total >= 200 else f"Faltam {200 - total}")
+    kpis = f"""<div class="kpis4">
+      <div class="kpi4"><div><small>Dias letivos</small><b>{total}</b><span>Meta: 200 dias (LDB)</span></div><span class="kpi4-icone">{ICONES["calendario"]}</span></div>
+      <div class="kpi4 kpi-ok"><div><small>Meta LDB</small><b>{meta}</b><span>{total} de 200 dias · 800h</span></div><span class="kpi4-icone">{ICONES["sol"]}</span></div>
+      <div class="kpi4 kpi-erro"><div><small>Feriados</small><b>{r["feriados"]}</b><span>dias não letivos por feriado</span></div><span class="kpi4-icone">{ICONES["alerta"]}</span></div>
+      <div class="kpi4"><div><small>Total de eventos</small><b>{len(eventos)}</b><span>registrados no calendário</span></div><span class="kpi4-icone">{ICONES["avaliacoes"]}</span></div>
+    </div>"""
+    legenda = "".join(_chip_tipo(t, c) for t, c, _ in calendario.TIPOS) + '<span class="cal-chip"><i style="background:#e2e8f0"></i>Fim de Semana</span>'
+
+    por_dia = r["dias"]
+    cards = ""
     for mes in range(1, 13):
         semanas = ""
-        for semana in cal.monthdayscalendar(ano, mes):
+        for semana in calendario.dias_do_mes(ano, mes):
             celulas = ""
             for dia in semana:
-                cls = classes.get((mes, dia), "") if dia else ""
-                celulas += f"<td class='{cls}'>{dia or ''}</td>"
+                if not dia:
+                    celulas += "<td></td>"
+                    continue
+                d = _date(ano, mes, dia)
+                if not (inicio <= d <= fim):
+                    celulas += f'<td class="cal-fora">{dia}</td>'
+                    continue
+                evs = por_dia.get(d, [])
+                cor = calendario.cor_do_dia(evs)
+                titulo = "; ".join(f"{ev['tipo']}: {ev['titulo']}" for ev in evs)
+                if cor:
+                    celulas += f'<td class="cal-marcado" style="background:{cor}" title="{e(titulo)}">{dia}</td>'
+                elif d.weekday() >= 5:
+                    celulas += f'<td class="cal-fds">{dia}</td>'
+                else:
+                    celulas += f"<td>{dia}</td>"
             semanas += f"<tr>{celulas}</tr>"
-        badge = f"DIAS LETIVOS: {letivos_mes[mes]}" if letivos_mes[mes] else f"ANO LETIVO {ano}"
-        eventos_mes = "<br>".join(textos.get(mes, [])) or "Sem eventos marcados."
-        cards_mes += f"""<div class="mes-card"><div class="mes-head"><span>{meses[mes-1]}</span><span>{badge}</span></div>
-        <div class="mes-corpo"><table class="cal-table"><tr><th>D</th><th>S</th><th>T</th><th>Q</th><th>Q</th><th>S</th><th>S</th></tr>{semanas}</table>
-        <div class="mes-eventos">{eventos_mes}</div></div></div>"""
-    # 4 periodos: divide o intervalo letivo em 4 faixas e conta os dias letivos de cada uma
-    span = (fim - inicio).days
-    cortes = [inicio + _td(days=round(span * i / 4)) for i in range(5)]
-    periodos = ""
-    for i in range(4):
-        pi, pf = cortes[i], (cortes[i + 1] - _td(days=1) if i < 3 else fim)
-        n, d = 0, pi
-        while d <= pf:
-            n += 1 if eh_letivo(d) else 0
-            d += _td(days=1)
-        periodos += (f"<tr><td><b>{i+1}º Período</b></td><td>{pi.strftime('%d/%m/%Y')} a {pf.strftime('%d/%m/%Y')}</td>"
-                     f"<td style='text-align:right'><b>{n} DIAS</b></td></tr>")
-    n_feriados = sum(1 for dt in feriados if inicio <= dt <= fim)
-    proximos = "".join(f"<li><b>{e(a['titulo'])}</b> — {e(a['disciplina'])} · {e(a['data'] or 'a definir')}</li>" for a in avaliacoes_lista if a["data"]) or "<li>Nenhuma avaliação cadastrada.</li>"
-    planos = "".join(f"<li><b>{e(pl['disciplina'])}</b> — {e(pl['turma_nome'])} · {e(pl['data_aula'])}</li>" for pl in planos_lista) or "<li>Nenhum plano próximo.</li>"
-    aulas = "".join(
-        f"<li><b>{e(a['data'])}</b> — {e(a['disciplina'])} · {e(a['turma_nome'])}<br><small style='color:#7b8aa0'>{e(a['conteudo'])}</small></li>"
-        for a in (aulas_lista or [])) or "<li>Nenhuma aula registrada ainda. Registre no Diário de Classe.</li>"
-    meta_txt = "✓ Atingida" if total_letivos >= 200 else f"{total_letivos} de 200"
-    conteudo = f"""
-    <div style="margin-bottom:18px"><h2 style="font-size:24px;color:#102a4c">📅 Calendário Escolar {ano}</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">{inicio.strftime('%d/%m/%Y')} — {fim.strftime('%d/%m/%Y')} · ano letivo ativo desta escola (coordenação ajusta em Ano Letivo)</p></div>
-    <div class="cal-resumo">
-      <div class="card-stat"><div class="stat-topo"><div><small>Dias Letivos</small><div class="num">{total_letivos}</div><span>dias úteis no período, sem feriados/recesso</span></div><span class="icone-azul">📅</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Meta LDB</small><div class="num" style="font-size:20px;padding-top:7px">{meta_txt}</div><span>mínimo de 200 dias / 800h</span></div><span class="icone-azul">✅</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Feriados</small><div class="num">{n_feriados}</div><span>no período letivo (nacionais)</span></div><span class="icone-azul">⚠</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Recesso</small><div class="num" style="font-size:20px;padding-top:7px">13–31 jul</div><span>recesso escolar de meio de ano</span></div><span class="icone-azul">🗓</span></div></div>
-    </div>
-    <p style="font-size:12px;color:#7b8aa0;margin-bottom:16px">● Dia letivo &nbsp; ● Feriado &nbsp; ● Recesso &nbsp; ● Início/Fim de período</p>
-    <div class="cal-grid">{cards_mes}</div>
-    <div class="caixa" style="margin-top:18px"><h2>PERÍODOS LETIVOS</h2><p class="sub">Divisão do ano em 4 períodos, com os dias letivos contados do calendário acima</p>
-      <table>{periodos}<tr><td><b>TOTAL</b></td><td></td><td style="text-align:right;color:#0876ce"><b>{total_letivos} DIAS</b></td></tr></table></div>
-    <div class="grid2">
-      <div class="caixa"><h2>Próximas avaliações desta escola</h2><ul class="mini-lista">{proximos}</ul></div>
-      <div class="caixa"><h2>Planos de aula próximos</h2><ul class="mini-lista">{planos}</ul></div>
-    </div>
-    <div class="caixa"><h2>Aulas registradas no diário</h2><p class="sub">Conteúdos ministrados mais recentes nesta escola — o calendário conversa com o Diário de Classe, não é só uma tabela de feriados.</p><ul class="mini-lista">{aulas}</ul></div>"""
+        do_mes = sorted((ev for ev in eventos if ev["ini"] <= _date(ano, mes, 28 if mes == 2 else 30) and ev["fim"] >= _date(ano, mes, 1)),
+                        key=lambda ev: ev["ini"])
+        lista = "".join(
+            f'<li><span class="cal-dot" style="background:{calendario.COR.get(ev["tipo"], "#94a3b8")}"></span>'
+            f'<b class="{"cal-txt-feriado" if ev["tipo"] == "Feriado" else ""}">{_periodo_txt(ev)}</b> — {e(ev["titulo"])} '
+            f'<small>({e(ev["tipo"])})</small></li>' for ev in do_mes)
+        cards += f"""<div class="mes-card"><div class="mes-head"><span>{MESES_ANO[mes - 1]}</span>
+          <span class="mes-badge">DIAS LETIVOS: {r["letivos_mes"][mes]}</span></div>
+          <div class="mes-corpo"><table class="cal-table"><tr><th>D</th><th>S</th><th>T</th><th>Q</th><th>Q</th><th>S</th><th>S</th></tr>{semanas}</table>
+          <ul class="mes-lista">{lista or "<li class='vazio-td'>Sem eventos marcados.</li>"}</ul></div></div>"""
+
+    periodos = "".join(
+        f"<tr><td><b>{i + 1}º Período</b></td><td>{_data_br(pi)} a {_data_br(pf)}</td><td class='dias-col'><b>{n} DIAS</b></td></tr>"
+        for i, (pi, pf, n) in enumerate(r["periodos"]))
+    total_per = sum(n for _, _, n in r["periodos"])
+
+    linhas = ""
+    for ev in sorted(eventos, key=lambda x: (x["ini"], x["fim"], x["titulo"])):
+        data_txt = _data_br(ev["ini"]) if ev["ini"] == ev["fim"] else f"{_data_br(ev['ini'])} à {_data_br(ev['fim'])}"
+        pill = ('<span class="pill pill-sim">Sim</span>' if ev["letivo"] else '<span class="pill pill-nao">Não</span>')
+        acao = ""
+        if pode_editar and ev["origem"] == "escola" and ev["id"]:
+            acao = (f'<form method="post" action="{p}/calendario/evento/excluir" class="inline" '
+                    f'onsubmit="return confirm(\'Excluir este evento do calendário?\')">'
+                    f'<input type="hidden" name="csrf" value="{e(ctx["csrf"])}"><input type="hidden" name="id" value="{ev["id"]}">'
+                    f'<button class="btn-mini perigo" type="submit">Excluir</button></form>')
+        elif ev["origem"] == "padrao":
+            acao = "<small class='sub'>padrão</small>"
+        linhas += (f'<tr><td><span class="cal-dot" style="background:{calendario.COR.get(ev["tipo"], "#94a3b8")}"></span>{e(ev["tipo"])}</td>'
+                   f'<td><b>{e(ev["titulo"])}</b></td><td>{data_txt}</td><td>{pill}</td><td>{acao}</td></tr>')
+
+    opcoes_tipo = "".join(f"<option>{e(t)}</option>" for t, _, _ in calendario.TIPOS)
+    form_novo = ""
+    if pode_editar:
+        form_novo = f"""<button type="button" class="btn btn-novo" onclick="document.getElementById('cal-novo').showModal()">+ Novo evento</button>
+        <dialog class="hor-modal" id="cal-novo"><div class="hor-head"><b>Novo evento do calendário</b>
+          <button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
+          <form method="post" action="{p}/calendario/evento/salvar" class="reg-form"><input type="hidden" name="csrf" value="{e(ctx["csrf"])}">
+          <div class="form-grid"><div><label>Tipo</label><select name="tipo">{opcoes_tipo}</select></div>
+          <div><label>Dia letivo</label><select name="dia_letivo"><option value="padrao">Padrão do tipo</option><option value="sim">Sim</option><option value="nao">Não</option></select></div>
+          <div class="form-cheio"><label>Título *</label><input name="titulo" required placeholder="Ex.: Sábado letivo — Festa junina"></div>
+          <div><label>Data inicial *</label><input type="date" name="data_ini" required min="{inicio.isoformat()}" max="{fim.isoformat()}"></div>
+          <div><label>Data final (se for mais de um dia)</label><input type="date" name="data_fim"></div></div>
+          <div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest('dialog').close()">Cancelar</button>
+          <button type="submit" class="btn">Salvar evento</button></div></form></dialog>"""
+
+    conteudo = f"""{_aviso_msg(msg)}
+    <div class="reg-topo"><div><h2>{ICONES["calendario"]} Calendário Escolar {ano}</h2>
+      <p class="sub">{_data_br(inicio)} — {_data_br(fim)} · feriados nacionais e eventos da escola</p></div>{form_novo}</div>
+    {kpis}
+    <div class="caixa cal-legenda"><b>Legenda</b><div class="cal-chips">{legenda}</div></div>
+    <div class="cal-grid">{cards}</div>
+    <section class="caixa"><div class="reg-topo"><h2>Períodos letivos</h2></div>
+      <table class="reg-tab"><tr><th>Período</th><th>Datas</th><th class="dias-col">Dias letivos</th></tr>{periodos}
+      <tr class="total-linha"><td><b>TOTAL</b></td><td></td><td class="dias-col"><b>{total_per} DIAS</b></td></tr></table></section>
+    <section class="caixa"><h2>Eventos do calendário</h2>
+      <div class="reg-scroll"><table class="reg-tab"><tr><th>Tipo</th><th>Título</th><th>Data</th><th>Dia letivo</th><th></th></tr>{linhas}</table></div></section>"""
     return layout("Calendário Escolar", ctx, conteudo, "calendario")
 
 

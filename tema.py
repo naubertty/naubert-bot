@@ -5,6 +5,7 @@ def _svg(d):
             f'stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>')
 
 ICONES = {k: _svg(d) for k, d in {
+    "alerta": "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z",
     "cadeado": "M6 11h12v10H6zM8 11V7a4 4 0 118 0v4",
     "olho": "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 110 6 3 3 0 010-6z",
     "dashboard": "M4 4h6v8H4zM14 4h6v5h-6zM14 13h6v7h-6zM4 16h6v4H4z",
@@ -459,6 +460,32 @@ body.recolhido nav a.ativo::before{left:-8px}
 .edita-aula form{margin-top:8px}
 .edita-aula textarea{min-height:60px}
 td .form-inline+.form-inline,td details+.form-inline{margin-top:6px}
+
+.cal-legenda{margin:16px 0}
+.cal-legenda>b{display:block;margin-bottom:8px;color:var(--ink)}
+.cal-chips{display:flex;flex-wrap:wrap;gap:8px 14px}
+.cal-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2)}
+.cal-chip i,.cal-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex-shrink:0;margin-right:6px}
+.cal-table td{padding:6px 0;border:0;font-size:12.5px;height:30px}
+.cal-table th{padding:6px 0;font-size:11px;color:var(--muted);text-align:center}
+.cal-marcado{color:#fff;font-weight:700;border-radius:6px}
+.cal-fds{background:#f1f5f9;color:var(--muted)}
+.cal-fora{color:#cbd5e1}
+.mes-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mes-badge{background:rgba(255,255,255,.22);border-radius:999px;padding:3px 10px;font-size:11px}
+.mes-lista{list-style:none;margin:10px 0 0;padding:0;font-size:12.5px;color:var(--ink-2)}
+.mes-lista li{margin:4px 0;display:flex;align-items:flex-start;gap:4px}
+.mes-lista small{color:var(--muted)}
+.cal-txt-feriado{color:#dc2626}
+.kpi-ok b{color:#16a34a}
+.kpi-erro b{color:#dc2626}
+.pill-sim{background:#1d4ed8}
+.pill-nao{background:#16a34a}
+.dias-col{text-align:right;white-space:nowrap}
+.total-linha td{background:#f8fafc;font-weight:700}
+.btn-mini{padding:5px 12px;font-size:12px;border-radius:8px;box-shadow:none}
+.btn-mini.perigo{background:#fff;color:#dc2626;border:1px solid #fecaca}
+form.inline{display:inline}
 """
 
 JS_TEMA = """<script>(function(){

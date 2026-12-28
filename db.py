@@ -16,6 +16,7 @@ import sqlite3
 from datetime import date, timedelta
 
 import config
+import calendario
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("NAUBERT_DB", os.path.join(BASE, "data", "app.db"))
@@ -101,6 +102,16 @@ CREATE TABLE IF NOT EXISTS recuperacao_final (
     aluno_id INTEGER NOT NULL,
     nota REAL NOT NULL,
     UNIQUE(turma_id, disciplina, aluno_id)
+);
+CREATE TABLE IF NOT EXISTS calendario_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    ano INTEGER NOT NULL,
+    tipo TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    data_ini TEXT NOT NULL,
+    data_fim TEXT NOT NULL,
+    dia_letivo INTEGER
 );
 CREATE TABLE IF NOT EXISTS notas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1625,3 +1636,49 @@ def salvar_recuperacao_final(conn, escola_id, turma_id, disciplina, form):
         salvas += 1
     conn.commit()
     return {"salvas": salvas, "ignoradas": ignoradas}
+
+
+def calendario_eventos(conn, escola_id, ano_cfg):
+    """Ano letivo, inicio, fim e todos os eventos (padrao + cadastrados pela escola)."""
+    ano = ano_cfg["ano"] if ano_cfg else config.ANO_LETIVO
+    inicio, fim = calendario.datas_do_ano(ano_cfg, ano, date(ano, 2, 1), date(ano, 12, 15))
+    eventos = calendario.eventos_padrao(ano, inicio, fim)
+    rows = conn.execute("SELECT * FROM calendario_eventos WHERE escola_id=? AND ano=? ORDER BY data_ini",
+                        (escola_id, ano)).fetchall()
+    for r in rows:
+        ini = date.fromisoformat(r["data_ini"])
+        fim_ev = date.fromisoformat(r["data_fim"])
+        eventos.append(calendario._evento(r["tipo"], ini, fim_ev, r["titulo"],
+                                          None if r["dia_letivo"] is None else bool(r["dia_letivo"]),
+                                          origem="escola", id_=r["id"]))
+    return ano, inicio, fim, eventos
+
+
+def salvar_evento_calendario(conn, escola_id, ano, form):
+    """Cadastra um evento do calendario. Retorna o id ou None se os dados forem invalidos."""
+    tipo = form.get("tipo", "")
+    if tipo not in calendario.LETIVO_PADRAO:
+        return None
+    try:
+        ini = date.fromisoformat(form.get("data_ini", ""))
+        fim_ev = date.fromisoformat(form.get("data_fim") or form.get("data_ini", ""))
+    except ValueError:
+        return None
+    if fim_ev < ini:
+        return None
+    titulo = (form.get("titulo") or "").strip() or tipo
+    escolha = form.get("dia_letivo", "padrao")
+    letivo = {"sim": 1, "nao": 0}.get(escolha)
+    cur = conn.execute(
+        """INSERT INTO calendario_eventos (escola_id, ano, tipo, titulo, data_ini, data_fim, dia_letivo)
+           VALUES (?,?,?,?,?,?,?)""",
+        (escola_id, ano, tipo, titulo[:120], ini.isoformat(), fim_ev.isoformat(), letivo))
+    conn.commit()
+    return cur.lastrowid
+
+
+def excluir_evento_calendario(conn, escola_id, evento_id):
+    """Remove um evento cadastrado pela escola (os padroes nao podem ser excluidos)."""
+    cur = conn.execute("DELETE FROM calendario_eventos WHERE escola_id=? AND id=?", (escola_id, evento_id))
+    conn.commit()
+    return cur.rowcount > 0

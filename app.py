@@ -424,7 +424,8 @@ class Handler(BaseHTTPRequestHandler):
                     disciplinas = db.disciplinas_do_diario(conn, eid, tsel["id"]) or list(db.DISCIPLINAS)
                     disc_sel = query.get("disciplina", "") if query.get("disciplina") in disciplinas else ""
                     cfg_diario = db.ano_ativo(conn, eid)
-                    meta_info = paginas.meta_diario(db.slots_horario(conn, eid, tsel["id"]), cfg_diario)
+                    meta_info = paginas.meta_diario(db.slots_horario(conn, eid, tsel["id"]), cfg_diario,
+                                                    db.calendario_eventos(conn, eid, cfg_diario)[3])
                     aulas = db.aulas_do_turma(conn, eid, tsel["id"])
                     lanc_turma = db.lancamentos_turma(conn, eid, tsel["id"])
                 ano_diario = meta_info["ano"] if meta_info else config.ANO_LETIVO
@@ -492,40 +493,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._enviar("Aluno nao encontrado nesta escola.", status=404)
                 return self._enviar(paginas.pagina_aluno_boletim(ctx, detalhe))
 
-            if rota == "avaliacoes":
-                turmas_av = db.turmas_da_escola(conn, eid, pid)
-                todas_av = db.avaliacoes_detalhadas(conn, eid, pid)
-                filtros_av = {"turma_id": query.get("turma_id", ""), "disciplina": query.get("disciplina", ""),
-                              "bimestre": query.get("bimestre", "")}
-                lista = [a for a in todas_av
-                         if (not filtros_av["turma_id"] or str(a["turma_id"]) == str(filtros_av["turma_id"]))
-                         and (not filtros_av["disciplina"] or a["disciplina"] == filtros_av["disciplina"])
-                         and (not filtros_av["bimestre"] or a["bimestre"] == filtros_av["bimestre"])]
-                pendentes = sum(a["pendentes_correcao"] for a in lista)
-                resumo_notas = None
-                base = (lista or todas_av)
-                if base:
-                    primeira = base[0]
-                    grupo = [a for a in todas_av if a["turma_id"] == primeira["turma_id"]
-                             and a["disciplina"] == primeira["disciplina"] and a["bimestre"] == primeira["bimestre"]]
-                    alunos_av = db.alunos_da_turma(conn, eid, primeira["turma_id"]) if primeira["turma_id"] else []
-                    mapas = {a["id"]: db.notas_da_avaliacao(conn, eid, a["id"]) for a in grupo}
-                    linhas_resumo = []
-                    for aluno in alunos_av:
-                        valores = {a["id"]: mapas[a["id"]].get(aluno["id"]) for a in grupo}
-                        lancadas = [v for v in valores.values() if v is not None]
-                        linhas_resumo.append({"aluno": aluno, "notas": valores,
-                                              "media": round(sum(lancadas) / len(lancadas), 1) if lancadas else None})
-                    resumo_notas = {"avaliacoes": grupo, "linhas": linhas_resumo,
-                                    "turma_nome": primeira["turma_nome"] or "", "disciplina": primeira["disciplina"],
-                                    "bimestre": primeira["bimestre"]}
-                return self._enviar(paginas.pagina_avaliacoes(ctx, lista, pendentes, filtros_av, resumo_notas, turmas_av, db.DISCIPLINAS, db.BIMESTRES))
-
             if rota == "calendario":
-                return self._enviar(paginas.pagina_calendario(
-                    ctx, db.avaliacoes_detalhadas(conn, eid, pid),
-                    db.listar_planos(conn, eid, pid, desde=hoje, limite=8), db.comunicados(conn, eid),
-                    db.listar_aulas(conn, eid, pid, limite=8), db.ano_ativo(conn, eid)))
+                ano_c, ini_c, fim_c, evs_c = db.calendario_eventos(conn, eid, db.ano_ativo(conn, eid))
+                pode_cal = sessao["papel"] in ("coordenador", "gestor")
+                return self._enviar(paginas.pagina_calendario(ctx, ano_c, ini_c, fim_c, evs_c,
+                                                              pode_editar=pode_cal, msg=query.get("msg", "")))
 
             if rota == "planejamento":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -851,6 +823,25 @@ class Handler(BaseHTTPRequestHandler):
                         "Plano enviado para a coordenação não pode ser excluído pelo professor."))
                 db.excluir_plano(conn, eid, int(form.get("plano_id") or 0))
                 return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Plano excluído."))
+
+            if rota == "calendario/evento/salvar":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão cadastram eventos do calendário.", status=403)
+                cfg_ev = db.ano_ativo(conn, eid)
+                ano_ev = cfg_ev["ano"] if cfg_ev else config.ANO_LETIVO
+                novo_ev = db.salvar_evento_calendario(conn, eid, ano_ev, form)
+                if novo_ev:
+                    db.auditar(conn, eid, sessao["uid"], "evento de calendário", f"{form.get('tipo')} {form.get('data_ini')}")
+                    return self._redirect(f"{prefixo}/calendario?msg=" + urllib.parse.quote("Evento salvo no calendário."))
+                return self._redirect(f"{prefixo}/calendario?msg=" + urllib.parse.quote("Confira tipo, datas e título do evento."))
+
+            if rota == "calendario/evento/excluir":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão excluem eventos.", status=403)
+                ok_ev = db.excluir_evento_calendario(conn, eid, int(form.get("id") or 0))
+                if ok_ev:
+                    db.auditar(conn, eid, sessao["uid"], "evento de calendário excluído", f"id {form.get('id')}")
+                return self._redirect(f"{prefixo}/calendario?msg=" + urllib.parse.quote("Evento excluído." if ok_ev else "Evento não encontrado."))
 
             if rota == "ano-letivo/salvar":
                 if sessao["papel"] not in ("coordenador", "gestor"):
