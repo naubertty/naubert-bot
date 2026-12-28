@@ -56,6 +56,23 @@ faltas e planos gerados automaticamente também são fictícios.
 
 ## O que já funciona
 
+- **Ano letivo configurável (2027 ativo)**: cada escola tem anos letivos
+  próprios (início/fim editáveis em **Ano Letivo**, só coordenação/gestão).
+  O ano ativo comanda turmas, planos, aulas, avaliações, importações e o
+  calendário; anos anteriores ficam arquivados para consulta. A **virada
+  de ano** clona turmas e alunos do ano anterior (promoção) sem copiar
+  notas/faltas — na demonstração, 2026 está arquivado e **2027 já nasce
+  ativo**, com planos de exemplo aguardando correção.
+- **Usuários e acessos**: coordenação/gestão cadastram contas reais
+  (nome, CPF, senha inicial e papel — professor/coordenador/gestor) em
+  **Usuários e acessos**; professor não vê os menus de gestão.
+- **Acompanhamento da coordenação**: na Área do Professor, cada turma
+  mostra **aulas previstas × dadas** (planejamento × diário), percentual
+  cumprido e status do diário (em dia / em digitação / sem registros).
+- **Auditoria**: toda ação relevante (aula registrada, chamada, notas,
+  plano salvo, parecer, importação, usuário criado, ano ativado) fica
+  registrada com quem fez e quando, visível à coordenação/gestão.
+
 - **Página pública inicial** (`/`) da Escola Paroquial Padre Pio com os
   módulos do sistema, e **login** (`/login`) em cartão simples com máscara
   de CPF e mostrar/ocultar senha.
@@ -100,10 +117,11 @@ faltas e planos gerados automaticamente também são fictícios.
   lista de planejamento.
 - **Avaliações**: filtros por turma/disciplina/bimestre, agrupamento por
   bimestre, tabela de avaliações e resumo de notas por aluno.
-- **Calendário Escolar 2026** fictício: cards de dias letivos/meta LDB,
-  meses com eventos, períodos letivos de 200 dias, próximas avaliações,
-  planos de aula próximos e as **aulas registradas no diário** (conteúdo
-  ministrado) da escola.
+- **Calendário Escolar do ano ativo** (2027 na demonstração): dias letivos
+  **calculados** do período configurado (desconta feriados nacionais —
+  fixos e móveis pela Páscoa — e o recesso de julho), meta LDB de 200
+  dias, 4 períodos com dias contados, próximas avaliações, planos de aula
+  próximos e as **aulas registradas no diário** da escola.
 - Comunicados com busca, recebidos/enviados e publicação isolada por escola.
 - Bate-Papo visual por escola (envio em tempo real numa próxima etapa) e
   Tutorial do Professor em 7 módulos/29 passos.

@@ -19,6 +19,9 @@ ICONES = {k: _svg(d) for k, d in {
     "boletim": "M2 9l10-5 10 5-10 5zM6 11v6c3 3 9 3 12 0v-6",
     "escolas": "M3 21V10l9-7 9 7v11zM9 21v-6h6v6",
     "importar": "M12 16V4M7 9l5-5 5 5M4 20h16",
+    "usuarios": "M16 7a4 4 0 11-8 0 4 4 0 018 0zM4 21v-1a8 8 0 0116 0v1M19 8l2 2 4-4",
+    "ano-letivo": "M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l3 3 5-6",
+    "auditoria": "M6 3h9l5 5v13H6zM15 3v5h5M9 13h8M9 17h8",
 }.items()}
 
 CSS_TEMA = """
