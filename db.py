@@ -1642,7 +1642,7 @@ def calendario_eventos(conn, escola_id, ano_cfg):
     """Ano letivo, inicio, fim e todos os eventos (padrao + cadastrados pela escola)."""
     ano = ano_cfg["ano"] if ano_cfg else config.ANO_LETIVO
     inicio, fim = calendario.datas_do_ano(ano_cfg, ano, date(ano, 2, 1), date(ano, 12, 15))
-    eventos = calendario.eventos_padrao(ano, inicio, fim)
+    eventos = calendario.eventos_padrao(ano, inicio, fim, config.MUNICIPIO)
     rows = conn.execute("SELECT * FROM calendario_eventos WHERE escola_id=? AND ano=? ORDER BY data_ini",
                         (escola_id, ano)).fetchall()
     for r in rows:

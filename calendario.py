@@ -69,8 +69,8 @@ def _evento(tipo, ini, fim=None, titulo=None, letivo=None, origem="padrao", id_=
             "letivo": LETIVO_PADRAO[tipo] if letivo is None else bool(letivo), "origem": origem}
 
 
-def eventos_padrao(ano, inicio, fim):
-    """Eventos gerados automaticamente: feriados nacionais e moveis, ferias, recesso e periodos."""
+def eventos_padrao(ano, inicio, fim, municipio=""):
+    """Eventos gerados automaticamente: feriados nacionais, estaduais e municipais, moveis, ferias, recesso e periodos."""
     p = pascoa(ano)
     ev = []
     for m, d, nome in FERIADOS_NACIONAIS:
@@ -79,6 +79,14 @@ def eventos_padrao(ano, inicio, fim):
     ev.append(_evento("Feriado", p - timedelta(days=46), titulo="Quarta-feira de Cinzas"))
     ev.append(_evento("Feriado", p - timedelta(days=2), titulo="Sexta-feira Santa"))
     ev.append(_evento("Feriado", p + timedelta(days=60), titulo="Corpus Christi"))
+    uf = municipio.rsplit("/", 1)[-1].strip().upper() if "/" in municipio else ""
+    if uf == "MA":
+        ev.append(_evento("Feriado", date(ano, 7, 28), titulo="Adesão do Maranhão à Independência"))
+    if "bacabal" in municipio.lower():
+        ev.append(_evento("Feriado", date(ano, 4, 17), titulo="Aniversário de Bacabal"))
+        ev.append(_evento("Feriado", date(ano, 11, 1), titulo="Feriado Municipal de Bacabal"))
+    ev.append(_evento("Evento Escolar", date(ano, 10, 15), titulo="Dia do Professor", letivo=False))
+    ev.append(_evento("Evento Escolar", date(ano, 10, 28), titulo="Dia do Servidor Público", letivo=False))
     ev.append(_evento("Férias Docente", date(ano, 1, 1), date(ano, 1, 31), "Férias docente"))
     ev.append(_evento("Recesso", date(ano, 7, 13), date(ano, 7, 31), "Recesso escolar"))
     ev.append(_evento("Início das Aulas", inicio, titulo="Início das aulas"))
