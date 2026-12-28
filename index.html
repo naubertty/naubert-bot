@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escola Paroquial Padre Pio · Diário de Classe Digital</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,sans-serif}
+body{background:#f8f9fb;color:#17233b}
+a{text-decoration:none;color:#1769b5}
+header,section,footer{max-width:1100px;margin:auto;padding:16px 20px;text-align:center}
+header{display:flex;align-items:center;gap:18px;flex-wrap:wrap;text-align:left}
+header .marca{margin-right:auto;font-weight:800;color:#102a4c}
+header small{display:block;color:#64748b;font-weight:400}
+header a{color:#52627a;font-size:14px}
+.btn{display:inline-block;background:#1769b5;color:#fff!important;border:0;border-radius:8px;padding:12px 26px;font-size:15px;font-weight:700;cursor:pointer}
+.btn:hover{background:#0f4c87}
+.btn-marrom{background:#6b4226}.btn-marrom:hover{background:#4a2c18}
+.faixa{display:flex;align-items:center;gap:24px;text-align:left;max-width:700px;margin:34px auto;padding:28px 30px;border-radius:12px;color:#fff;background:linear-gradient(120deg,#1769b5,#0f4c87);border-bottom:5px solid #6b4226;box-shadow:0 1px 3px rgba(23,50,80,.12)}
+.selo{width:88px;height:88px;flex-shrink:0;border-radius:10px;background:#fff;color:#6b4226;display:flex;align-items:center;justify-content:center;font-size:29px;font-weight:900}
+.faixa h1{font-size:27px;line-height:1.25}.faixa p{opacity:.88;margin-top:4px}
+.lema{font-size:18px;line-height:1.6;color:#52627a;max-width:680px;margin:0 auto 30px}
+.pilulas{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:32px}
+.pilulas span{background:#fff;border:1px solid #dbe7f3;border-radius:999px;padding:10px 20px;font-size:14px;color:#52627a}
+.modulos{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-top:24px;text-align:left}
+.modulos div{background:#fff;border:1px solid #dbe7f3;border-radius:10px;padding:22px;box-shadow:0 1px 3px rgba(23,50,80,.05)}
+.modulos h3{color:#4a2c18;font-size:16px;margin-bottom:6px}
+.modulos p{color:#64748b;font-size:14px;line-height:1.55}
+h2{font-size:26px;color:#17324e;margin-top:38px}
+section p.texto{color:#52627a;line-height:1.7;max-width:720px;margin:14px auto}
+table{margin:18px auto;border-collapse:collapse;background:#fff;border:1px solid #dbe7f3;border-radius:10px;overflow:hidden;font-size:14px}
+th,td{padding:10px 16px;border-bottom:1px solid #eef2f6;text-align:left}
+th{background:#eef4fa;color:#0f4c87}
+.aviso{display:inline-block;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:12px 18px;font-size:14px;line-height:1.6;max-width:720px}
+footer p{color:#7b8aa0;font-size:13px;line-height:1.7;margin-top:30px}
+@media(max-width:560px){.faixa{flex-direction:column;text-align:center}}
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">Escola Paroquial Padre Pio<small>Diário de Classe Digital</small></div>
+  <a href="#modulos">Módulos</a><a href="#demo">Demonstração</a>
+  <a class="btn" href="https://github.com/naubertty/naubert-bot">Ver o código</a>
+</header>
+
+<section>
+  <div class="faixa"><div class="selo">PP</div><div><h1>Escola Paroquial Padre Pio</h1><p>Diário de Classe Digital</p></div></div>
+  <p class="lema">Diário de classe digital para a rotina da escola: planejamento, frequência, conteúdo das aulas, notas e boletim conectados para gestão, coordenação, professores, alunos e famílias.</p>
+  <div class="pilulas"><span>Gestão</span><span>Secretaria</span><span>Coordenação</span><span>Professor</span><span>Alunos e famílias</span></div>
+</section>
+
+<section id="modulos">
+  <h2>Módulos do sistema</h2>
+  <div class="modulos">
+    <div><h3>&#128214; Diário de classe</h3><p>Frequência, faltas justificadas e conteúdo ministrado de cada aula.</p></div>
+    <div><h3>&#128197; Planejamento</h3><p>Planos de aula alinhados à BNCC, com correção da coordenação.</p></div>
+    <div><h3>&#127941; Avaliações</h3><p>Provas, trabalhos, notas, médias e boletim.</p></div>
+    <div><h3>&#128198; Calendário</h3><p>Períodos letivos, eventos, feriados e aulas registradas.</p></div>
+    <div><h3>&#9993; Comunicados</h3><p>Avisos e ofícios da escola em um só lugar.</p></div>
+    <div><h3>&#128101; Turmas</h3><p>Alunos e turmas de cada professor.</p></div>
+  </div>
+</section>
+
+<section id="demo">
+  <h2>Como acessar a demonstração</h2>
+  <p class="texto">Esta página é a vitrine estática do projeto. O <b>sistema completo</b> (login, diário, notas e banco de dados) é um programa em Python e precisa de um servidor para rodar — o passo a passo para publicar gratuitamente está no README do repositório (<a href="https://github.com/naubertty/naubert-bot#publicar-na-internet-link-público-abre-em-qualquer-guiacelular">Publicar na internet</a>).</p>
+  <p><span class="aviso"><b>Ambiente fictício de demonstração:</b> nomes, CPFs, alunos e notas são dados de exemplo, criados só para testar o sistema.</span></p>
+  <table>
+    <tr><th>Perfil</th><th>Usuário fictício</th><th>CPF</th><th>Senha</th></tr>
+    <tr><td>Professora</td><td>Maria José da Silva</td><td>11111111111</td><td>prof123</td></tr>
+    <tr><td>Coordenadora</td><td>Fernanda Costa</td><td>33333333333</td><td>coord123</td></tr>
+    <tr><td>Professor (escola parceira)</td><td>Carlos Eduardo Pereira</td><td>22222222222</td><td>prof123</td></tr>
+    <tr><td>Coordenador (escola parceira)</td><td>Ricardo Almeida</td><td>44444444444</td><td>coord123</td></tr>
+    <tr><td>Gestora da rede</td><td>Ana Paula Ribeiro</td><td>00000000000</td><td>admin123</td></tr>
+  </table>
+  <p style="margin-top:20px"><a class="btn btn-marrom" href="https://github.com/naubertty/naubert-bot">Abrir o repositório no GitHub</a></p>
+</section>
+
+<footer><p>Escola Paroquial Padre Pio · Diário de Classe Digital — Secretaria Municipal de Educação de Lago Verde/MA<br>Dúvidas ou problemas de acesso: procure a gestão da escola.</p></footer>
+</body>
+</html>

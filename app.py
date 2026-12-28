@@ -1,0 +1,543 @@
+"""Professor Online (clone multi-escola) — servidor em Python puro (sem dependencias).
+
+Como as escolas trabalham simultaneamente num sistema so:
+  1. Cada escola e uma linha em `escolas` (slug proprio).
+  2. A escola da sessao e resolvida no servidor, nesta ordem:
+     caminho /e/<slug>/...  >  subdominio <slug>.dominio  >  escola do login.
+  3. Toda consulta filtra por esse escola_id (ver db.py).
+Logo: escola-paroquial-padre-pio.seusite.com e (futura) escola2.seusite.com podem
+apontar para ESTE servidor; e a mesma maquina/base atende as duas ao mesmo tempo.
+
+Rodar:  python3 app.py        (PORTA via variavel PORT, padrao 8000)
+"""
+import json
+import os
+import re
+import secrets
+import urllib.parse
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import db
+import paginas
+import portal
+
+
+def slug_do_host(host, conn):
+    rotulo = (host or "").split(":")[0].split(".")[0]
+    if rotulo and rotulo not in ("localhost",):
+        return db.escola_por_slug(conn, rotulo)
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    # ---------- utilidades ----------
+    def _cookies(self):
+        out = {}
+        for par in (self.headers.get("Cookie") or "").split(";"):
+            if "=" in par:
+                k, v = par.strip().split("=", 1)
+                out[k] = v
+        return out
+
+    def _sessao(self, conn, token_url=None):
+        # Sem cookie (bloqueado em iframe cross-site), o token pode vir na URL (?s=...)
+        tok = token_url or self._cookies().get("sessao")
+        if not tok:
+            return None
+        row = conn.execute(
+            """SELECT s.csrf, s.escola_id, u.id uid, u.nome, u.cpf, u.papel, u.escola_id dono
+               FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token=?""", (tok,)
+        ).fetchone()
+        return row
+
+    def _enviar(self, corpo, tipo="text/html; charset=utf-8", status=200, extra=None):
+        dados = corpo.encode() if isinstance(corpo, str) else corpo
+        self.send_response(status)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(dados)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _redirect(self, para, cookies=None):
+        # Preserva ?s=<token> nos redirects (exceto destino de login/logout),
+        # pra sessao sobreviver mesmo se o navegador bloquear o cookie no iframe.
+        tok = getattr(self, "_token_url", None)
+        if tok and para.startswith("/") and "s=" not in para and "/login" not in para.split("?")[0]:
+            para = para + ("&" if "?" in para else "?") + "s=" + tok
+        extra = {"Location": para}
+        corpo = ""
+        if cookies:
+            extra["Set-Cookie"] = "; ".join(cookies)
+            # varios Set-Cookie precisam de headers separados:
+            self.send_response(302)
+            self.send_header("Location", para)
+            for c in cookies:
+                self.send_header("Set-Cookie", c)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._enviar(corpo, status=302, extra=extra)
+
+    def _form(self):
+        tam = int(self.headers.get("Content-Length") or 0)
+        bruto = self.rfile.read(tam).decode() if tam else ""
+        qs = urllib.parse.parse_qs(bruto, keep_blank_values=True)
+        return {k: v[0] for k, v in qs.items()}
+
+    def _atributos_cookie(self):
+        """Cookie de sessao compativel com o preview em iframe HTTPS.
+
+        No preview (https://<porta>-<sandbox>.e2b.app) a pagina roda dentro de
+        um iframe cross-site: navegador bloqueia cookie SameSite=Lax nesse
+        contexto e o login parecia nao responder ao clique. La usamos
+        SameSite=None; Secure. Em localhost/HTTP mantemos Lax.
+        """
+        host = (self.headers.get("Host") or "").lower()
+        proto = (self.headers.get("X-Forwarded-Proto") or "").lower()
+        if proto == "https" or host.endswith(".e2b.app") or ".e2b.app:" in host:
+            return "Path=/; HttpOnly; SameSite=None; Secure"
+        return "Path=/; HttpOnly; SameSite=Lax"
+
+    def _entrar(self, conn, cpf, senha, slug, prefixo):
+        """Valida CPF/senha/escola, cria a sessao e redireciona pro dashboard."""
+        cpf = re.sub(r"\D", "", cpf or "")
+        escola = db.escola_por_slug(conn, slug or "")
+        u = conn.execute("SELECT * FROM usuarios WHERE cpf=?", (cpf,)).fetchone()
+        if escola and u and db.verificar_senha(senha or "", u["senha_hash"], u["salt"]):
+            if u["escola_id"] is None or u["escola_id"] == escola["id"]:
+                token = secrets.token_urlsafe(32)
+                csrf = secrets.token_urlsafe(16)
+                conn.execute("INSERT INTO sessoes (token, csrf, usuario_id, escola_id) VALUES (?,?,?,?)",
+                             (token, csrf, u["id"], escola["id"]))
+                conn.commit()
+                attrs = self._atributos_cookie()
+                destino = (prefixo + "/dashboard") if prefixo else "/dashboard"
+                host = (self.headers.get("Host") or "").lower()
+                em_iframe = ((self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site"
+                             or host.endswith(".e2b.app") or ".e2b.app:" in host
+                             or (self.headers.get("X-Forwarded-Proto") or "").lower() == "https")
+                if em_iframe:
+                    destino += "?s=" + token
+                self._redirect(destino, [
+                    f"sessao={token}; {attrs}",
+                    f"escola={escola['slug']}; {attrs}"])
+                return True
+        return None
+
+    def _ctx(self, conn, sessao, escola, prefixo):
+        usuario = {"id": sessao["uid"], "nome": sessao["nome"], "cpf": sessao["cpf"], "papel": sessao["papel"]}
+        return {"prefixo": prefixo, "escola": escola, "usuario": usuario, "csrf": sessao["csrf"]}
+
+    def _professor_id(self, sessao):
+        return sessao["uid"] if sessao["papel"] == "professor" else None
+
+    # ---------- roteamento ----------
+    def do_GET(self):
+        conn = db.conectar()
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+            self._token_url = query.get("s")
+            partes = [p for p in parsed.path.split("/") if p]
+            prefixo = ""
+            slug_caminho = None
+            if len(partes) >= 2 and partes[0] == "e" and db.escola_por_slug(conn, partes[1]):
+                slug_caminho = partes[1]
+                prefixo = f"/e/{slug_caminho}"
+                partes = partes[2:]
+            rota = "/".join(partes) or "dashboard"
+
+            if rota.startswith("api/"):
+                return self._api(conn, rota, query)
+
+            sessao = self._sessao(conn, query.get("s"))
+
+            if rota == "login":
+                slug_padrao = slug_caminho or (slug_do_host(self.headers.get("Host"), conn) or {}).get("slug", "") if slug_do_host(self.headers.get("Host"), conn) else (slug_caminho or "")
+                return self._enviar(portal.pagina_login(db.escolas(conn), slug_padrao, query.get("erro", "")))
+
+            if rota.startswith("login-demo/"):
+                # Login ficticio DIRETO (1 clique, sem formulario): perfis demo conhecidos.
+                perfis_demo = {
+                    "maria": ("11111111111", "prof123", "escola-paroquial-padre-pio"),
+                    "carlos": ("22222222222", "prof123", "escola-exemplo"),
+                    "ana": ("00000000000", "admin123", "escola-paroquial-padre-pio"),
+                    "fernanda": ("33333333333", "coord123", "escola-paroquial-padre-pio"),
+                    "ricardo": ("44444444444", "coord123", "escola-exemplo"),
+                }
+                perfil = perfis_demo.get(rota.split("/", 1)[1])
+                if perfil:
+                    resultado = self._entrar(conn, perfil[0], perfil[1], perfil[2], prefixo)
+                    if resultado is not None:
+                        return resultado
+                return self._redirect((prefixo + "/login") if prefixo else "/login")
+
+            if not sessao and not partes and not prefixo:
+                # Raiz do site (sem escola no caminho): pagina publica da escola.
+                return self._enviar(portal.pagina_inicio())
+
+            if not sessao:
+                destino = (prefixo + "/login") if prefixo else "/login"
+                slug_host = slug_do_host(self.headers.get("Host"), conn)
+                if slug_host and not prefixo:
+                    destino = f"/e/{slug_host['slug']}/login"
+                return self._redirect(destino)
+
+            # Escola da sessao manda (nunca o que o navegador pediu).
+            escola = conn.execute("SELECT * FROM escolas WHERE id=?", (sessao["escola_id"],)).fetchone()
+            ctx = self._ctx(conn, sessao, escola, prefixo)
+            eid, pid = escola["id"], self._professor_id(sessao)
+            hoje = date.today().isoformat()
+
+            if rota == "sair":
+                tok_sair = query.get("s") or self._cookies().get("sessao", "")
+                conn.execute("DELETE FROM sessoes WHERE token=?", (tok_sair,))
+                conn.commit()
+                return self._redirect("/login", [f"sessao=; {self._atributos_cookie()}; Max-Age=0"])
+
+            if rota == "dashboard":
+                resumo = db.resumo_escola(conn, eid, pid)
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                total_escola = len(db.turmas_da_escola(conn, eid))
+                stats = db.estatisticas_dashboard(conn, eid, pid)
+                return self._enviar(paginas.pagina_dashboard(ctx, resumo, turmas, total_escola, stats))
+
+            if rota == "preencher":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                itens = []
+                for t in turmas:
+                    alunos_t = db.alunos_da_turma(conn, eid, t["id"])
+                    planos_t = db.listar_planos(conn, eid, pid, turma_id=t["id"])
+                    avs_t = [a for a in db.avaliacoes_detalhadas(conn, eid, pid) if a["turma_id"] == t["id"]]
+                    aulas_t = db.listar_aulas(conn, eid, pid, turma_id=t["id"], limite=200)
+                    bol_t = db.boletim_turma(conn, eid, t["id"])
+                    itens.append({
+                        "turma": t, "alunos": len(alunos_t),
+                        "planos_total": len(planos_t),
+                        "planos_validados": sum(1 for pl in planos_t if pl["status"] == "Validado"),
+                        "planos_pendentes": sum(1 for pl in planos_t if pl["status"] == "Pendente"),
+                        "planos_devolvidos": sum(1 for pl in planos_t if pl["status"] == "Devolvido"),
+                        "aulas_registradas": len(aulas_t),
+                        "avaliacoes": len(avs_t),
+                        "notas_pendentes": sum(a["pendentes_correcao"] for a in avs_t),
+                        "media": (sum(b["media"] for b in bol_t if b["media"] is not None) / max(1, sum(1 for b in bol_t if b["media"] is not None))) if any(b["media"] is not None for b in bol_t) else None,
+                    })
+                planos_coord = db.listar_planos(conn, eid, None if sessao["papel"] in ("coordenador", "gestor") else pid)
+                return self._enviar(paginas.pagina_preencher(ctx, itens, planos_coord))
+
+            if rota == "turmas":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                cont = {t["id"]: len(db.alunos_da_turma(conn, eid, t["id"])) for t in turmas}
+                return self._enviar(paginas.pagina_turmas(ctx, turmas, cont))
+
+            m = re.fullmatch(r"turmas/(\d+)", rota)
+            if m:
+                t = db.turma(conn, eid, int(m.group(1)))
+                if not t:
+                    return self._enviar("Turma nao encontrada nesta escola.", status=404)
+                return self._enviar(paginas.pagina_turma_detalhe(ctx, t, db.alunos_da_turma(conn, eid, t["id"])))
+
+            if rota == "diario":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                data = query.get("data", hoje)
+                tsel = None
+                if query.get("turma_id"):
+                    tsel = db.turma(conn, eid, int(query["turma_id"]))
+                elif turmas:
+                    tsel = turmas[0]
+                alunos = db.alunos_da_turma(conn, eid, tsel["id"]) if tsel else []
+                lanc = db.lancamentos(conn, eid, tsel["id"], data) if tsel else {}
+                faltas_acum, resumo_faltas = {}, []
+                if tsel:
+                    bol = db.boletim_turma(conn, eid, tsel["id"])
+                    faltas_acum = {b["aluno"]["id"]: b["faltas"] for b in bol}
+                    resumo_faltas = sorted(bol, key=lambda b: b["faltas"], reverse=True)[:5]
+                aulas_lista = db.listar_aulas(conn, eid, pid, turma_id=tsel["id"], limite=20) if tsel else []
+                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", ""), faltas_acum, resumo_faltas, aulas_lista, db.DISCIPLINAS))
+
+            if rota == "comunicados":
+                lista_com = db.comunicados(conn, eid)
+                busca = (query.get("q") or "").strip().lower()
+                if busca:
+                    lista_com = [c for c in lista_com if busca in (c["titulo"] or "").lower() or busca in (c["corpo"] or "").lower()]
+                return self._enviar(paginas.pagina_comunicados(ctx, lista_com, query.get("msg", ""), busca))
+
+            if rota == "notas":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                lista = db.avaliacoes_detalhadas(conn, eid, pid)
+                sel = None
+                if query.get("avaliacao_id"):
+                    sel = db.avaliacao_por_id(conn, eid, int(query["avaliacao_id"]))
+                    if sel and pid:
+                        trow = db.turma(conn, eid, sel["turma_id"] or 0)
+                        if trow and trow["professor_id"] != pid:
+                            sel = None
+                if not sel and lista:
+                    # ?turma_id= vindo da turma: abre a avaliacao mais recente da turma
+                    if query.get("turma_id"):
+                        sel = next((a for a in lista if a["turma_id"] == int(query["turma_id"])), lista[0])
+                    else:
+                        sel = lista[0]
+                alunos = db.alunos_da_turma(conn, eid, sel["turma_id"]) if sel and sel["turma_id"] else []
+                notas_map = db.notas_da_avaliacao(conn, eid, sel["id"]) if sel else {}
+                return self._enviar(paginas.pagina_notas(ctx, turmas, lista, sel, alunos, notas_map, db.DISCIPLINAS, db.BIMESTRES, query.get("msg", "")))
+
+            if rota == "boletim":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                tsel = db.turma(conn, eid, int(query["turma_id"])) if query.get("turma_id") else (turmas[0] if turmas else None)
+                linhas = db.boletim_turma(conn, eid, tsel["id"]) if tsel else []
+                return self._enviar(paginas.pagina_boletim(ctx, turmas, tsel, linhas))
+
+            m = re.fullmatch(r"boletim/aluno/(\d+)", rota)
+            if m:
+                detalhe = db.aluno_detalhe(conn, eid, int(m.group(1)))
+                if not detalhe or (pid and detalhe["turma"] and detalhe["turma"]["professor_id"] != pid):
+                    return self._enviar("Aluno nao encontrado nesta escola.", status=404)
+                return self._enviar(paginas.pagina_aluno_boletim(ctx, detalhe))
+
+            if rota == "avaliacoes":
+                turmas_av = db.turmas_da_escola(conn, eid, pid)
+                todas_av = db.avaliacoes_detalhadas(conn, eid, pid)
+                filtros_av = {"turma_id": query.get("turma_id", ""), "disciplina": query.get("disciplina", ""),
+                              "bimestre": query.get("bimestre", "")}
+                lista = [a for a in todas_av
+                         if (not filtros_av["turma_id"] or str(a["turma_id"]) == str(filtros_av["turma_id"]))
+                         and (not filtros_av["disciplina"] or a["disciplina"] == filtros_av["disciplina"])
+                         and (not filtros_av["bimestre"] or a["bimestre"] == filtros_av["bimestre"])]
+                pendentes = sum(a["pendentes_correcao"] for a in lista)
+                resumo_notas = None
+                base = (lista or todas_av)
+                if base:
+                    primeira = base[0]
+                    grupo = [a for a in todas_av if a["turma_id"] == primeira["turma_id"]
+                             and a["disciplina"] == primeira["disciplina"] and a["bimestre"] == primeira["bimestre"]]
+                    alunos_av = db.alunos_da_turma(conn, eid, primeira["turma_id"]) if primeira["turma_id"] else []
+                    mapas = {a["id"]: db.notas_da_avaliacao(conn, eid, a["id"]) for a in grupo}
+                    linhas_resumo = []
+                    for aluno in alunos_av:
+                        valores = {a["id"]: mapas[a["id"]].get(aluno["id"]) for a in grupo}
+                        lancadas = [v for v in valores.values() if v is not None]
+                        linhas_resumo.append({"aluno": aluno, "notas": valores,
+                                              "media": round(sum(lancadas) / len(lancadas), 1) if lancadas else None})
+                    resumo_notas = {"avaliacoes": grupo, "linhas": linhas_resumo,
+                                    "turma_nome": primeira["turma_nome"] or "", "disciplina": primeira["disciplina"],
+                                    "bimestre": primeira["bimestre"]}
+                return self._enviar(paginas.pagina_avaliacoes(ctx, lista, pendentes, filtros_av, resumo_notas, turmas_av, db.DISCIPLINAS, db.BIMESTRES))
+
+            if rota == "calendario":
+                return self._enviar(paginas.pagina_calendario(
+                    ctx, db.avaliacoes_detalhadas(conn, eid, pid),
+                    db.listar_planos(conn, eid, pid, desde=hoje, limite=8), db.comunicados(conn, eid),
+                    db.listar_aulas(conn, eid, pid, limite=8)))
+
+            if rota == "planejamento":
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                planos = db.listar_planos(conn, eid, pid, turma_id=int(query["turma_id"]) if query.get("turma_id") else None,
+                                          status=query.get("status") or None)
+                return self._enviar(paginas.pagina_planejamento(ctx, turmas, planos, db.DISCIPLINAS, db.STATUS_PLANO,
+                                                               query.get("msg", ""), query.get("turma_id", ""), query.get("status", "")))
+
+            m = re.fullmatch(r"planejamento/(\d+)", rota)
+            if m:
+                plano = db.plano_por_id(conn, eid, int(m.group(1)))
+                if not plano:
+                    return self._enviar("Plano nao encontrado nesta escola.", status=404)
+                if pid:
+                    turma_plano = db.turma(conn, eid, plano["turma_id"])
+                    if not turma_plano or turma_plano["professor_id"] != pid:
+                        return self._enviar("Plano nao encontrado nesta escola.", status=404)
+                turmas = db.turmas_da_escola(conn, eid, pid)
+                return self._enviar(paginas.pagina_plano_detalhe(ctx, plano, turmas, db.DISCIPLINAS, db.STATUS_PLANO, query.get("msg", "")))
+
+            if rota == "batepapo":
+                return self._enviar(paginas.pagina_batepapo(ctx))
+
+            if rota == "tutorial":
+                return self._enviar(paginas.pagina_tutorial(ctx))
+
+            if rota == "escolas":
+                return self._enviar(paginas.pagina_escolas(ctx, db.escolas(conn)))
+
+            if rota == "importar":
+                return self._enviar(paginas.pagina_importar(ctx))
+
+            if rota == "perfil":
+                return self._enviar(paginas.pagina_perfil(ctx))
+
+            return self._enviar("Pagina nao encontrada.", status=404)
+        finally:
+            conn.close()
+
+    def _api(self, conn, rota, query):
+        sessao = self._sessao(conn, query.get("s"))
+        if rota == "api/status":
+            return self._enviar(json.dumps({"ok": True, "escolas": [
+                {"slug": x["slug"], "nome": x["nome"], "municipio": x["municipio"],
+                 "turmas": x["turmas"], "alunos": x["alunos"]} for x in db.escolas(conn)]}, ensure_ascii=False), "application/json")
+        if not sessao:
+            return self._enviar(json.dumps({"erro": "nao autenticado"}), "application/json", status=401)
+        eid = sessao["escola_id"]
+        if rota == "api/turmas":
+            pid = self._professor_id(sessao)
+            lista = [{"id": t["id"], "nome": t["nome"], "serie": t["serie"], "turno": t["turno"],
+                      "alunos": len(db.alunos_da_turma(conn, eid, t["id"]))}
+                     for t in db.turmas_da_escola(conn, eid, pid)]
+            return self._enviar(json.dumps({"escola_id": eid, "turmas": lista}, ensure_ascii=False), "application/json")
+        if rota == "api/boletim":
+            turmas = db.turmas_da_escola(conn, eid, self._professor_id(sessao))
+            tsel = None
+            if query.get("turma_id"):
+                tsel = db.turma(conn, eid, int(query["turma_id"]))
+            elif turmas:
+                tsel = turmas[0]
+            linhas = db.boletim_turma(conn, eid, tsel["id"]) if tsel else []
+            dados = [{"aluno": b["aluno"]["nome"], "matricula": b["aluno"]["matricula"], "faltas": b["faltas"],
+                      "justificadas": b["justificadas"], "frequencia_pct": b["frequencia"], "media": b["media"],
+                      "por_disciplina": b["por_disciplina"], "situacao": b["situacao"]} for b in linhas]
+            return self._enviar(json.dumps({"escola_id": eid, "turma": tsel["nome"] if tsel else None, "boletim": dados}, ensure_ascii=False), "application/json")
+        return self._enviar(json.dumps({"erro": "rota nao encontrada"}), "application/json", status=404)
+
+    def do_POST(self):
+        conn = db.conectar()
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            partes = [p for p in parsed.path.split("/") if p]
+            prefixo = ""
+            if len(partes) >= 2 and partes[0] == "e" and db.escola_por_slug(conn, partes[1]):
+                prefixo = f"/e/{partes[1]}"
+                partes = partes[2:]
+            rota = "/".join(partes)
+            form = self._form()
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+            self._token_url = query.get("s") or form.get("s")
+
+            if rota == "login":
+                erro = "CPF, senha ou escola invalidos."
+                resultado = self._entrar(conn, form.get("cpf", ""), form.get("senha", ""), form.get("escola_slug", ""), prefixo)
+                if resultado is not None:
+                    return resultado
+                return self._redirect((prefixo + "/login") if prefixo else "/login?erro=" + urllib.parse.quote(erro))
+
+            sessao = self._sessao(conn, self._token_url)
+            if not sessao:
+                return self._redirect("/login")
+            if not secrets.compare_digest(form.get("csrf", ""), sessao["csrf"]):
+                return self._enviar("Token invalido. Volte e tente de novo.", status=400)
+            eid = sessao["escola_id"]
+
+            if rota == "diario/aula":
+                if sessao["papel"] == "professor":
+                    trow_aula = db.turma(conn, eid, int(form.get("turma_id") or 0))
+                    if not trow_aula or trow_aula["professor_id"] != sessao["uid"]:
+                        return self._redirect(f"{prefixo}/diario?msg=" + urllib.parse.quote("Turma inválida para este professor."))
+                aula_id = db.registrar_aula(conn, eid, sessao["uid"], form)
+                turma_id = int(form.get("turma_id") or 0)
+                data_aula = form.get("data") or date.today().isoformat()
+                msg = "Aula registrada (conteúdo ministrado salvo)." if aula_id else "Turma inválida para registrar a aula."
+                return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data_aula}&msg=" + urllib.parse.quote(msg))
+
+            if rota == "diario/salvar":
+                turma_id = int(form.get("turma_id") or 0)
+                data = form.get("data") or date.today().isoformat()
+                trow_diario = db.turma(conn, eid, turma_id)
+                if trow_diario and (sessao["papel"] != "professor" or trow_diario["professor_id"] == sessao["uid"]):
+                    db.salvar_diario(conn, eid, turma_id, data, form)
+                return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data}&msg=" + urllib.parse.quote("Diário salvo nesta escola."))
+
+            if rota == "comunicados":
+                conn.execute("INSERT INTO comunicados (escola_id, titulo, corpo, autor_id) VALUES (?,?,?,?)",
+                             (eid, form.get("titulo", ""), form.get("corpo", ""), sessao["uid"]))
+                conn.commit()
+                return self._redirect(f"{prefixo}/comunicados?msg=" + urllib.parse.quote("Comunicado publicado."))
+
+            if rota == "notas/criar":
+                novo_id = db.criar_avaliacao(conn, eid, form)
+                if novo_id:
+                    return self._redirect(f"{prefixo}/notas?avaliacao_id={novo_id}&msg=" + urllib.parse.quote("Avaliação criada. Lance as notas abaixo."))
+                return self._redirect(f"{prefixo}/notas?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
+
+            if rota == "notas/salvar":
+                avaliacao_id = int(form.get("avaliacao_id") or 0)
+                res = db.salvar_notas(conn, eid, avaliacao_id, form)
+                msg = f"Notas salvas: {res['salvas']} lançada(s)" + (f", {res['ignoradas']} ignorada(s) (fora de 0–10)." if res["ignoradas"] else ".")
+                return self._redirect(f"{prefixo}/notas?avaliacao_id={avaliacao_id}&msg=" + urllib.parse.quote(msg))
+
+            if rota == "planejamento/salvar":
+                if sessao["papel"] == "coordenador":
+                    return self._enviar("A coordenação corrige planos com parecer; quem cria e edita é o professor.", status=403)
+                plano_existente = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0)) if form.get("plano_id") else None
+                if sessao["papel"] == "professor":
+                    turma_plano = db.turma(conn, eid, int(form.get("turma_id") or 0))
+                    if not turma_plano or turma_plano["professor_id"] != sessao["uid"]:
+                        return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Turma inválida para este professor."))
+                    if plano_existente:
+                        turma_atual = db.turma(conn, eid, plano_existente["turma_id"])
+                        if not turma_atual or turma_atual["professor_id"] != sessao["uid"]:
+                            return self._enviar("Plano de outra turma/professor.", status=403)
+                if (plano_existente and sessao["papel"] == "professor"
+                        and plano_existente["status"] in ("Pendente", "Validado")):
+                    return self._redirect(f"{prefixo}/planejamento/{plano_existente['id']}?msg=" + urllib.parse.quote(
+                        "Plano enviado para a coordenação: o professor só volta a editar se ele for devolvido."))
+                if sessao["papel"] == "professor":
+                    status_pedido = form.get("status") or "Rascunho"
+                    permitidos = {"Rascunho", "Pendente"}
+                    if plano_existente and plano_existente["status"] == "Devolvido":
+                        permitidos.add("Devolvido")
+                    if status_pedido not in permitidos:
+                        destino_status = f"{prefixo}/planejamento/{plano_existente['id']}" if plano_existente else f"{prefixo}/planejamento"
+                        return self._redirect(destino_status + "?msg=" + urllib.parse.quote(
+                            "Professor salva como Rascunho ou envia como Pendente; Validado/Devolvido é decisão da coordenação."))
+                plano_id = db.salvar_plano(conn, eid, sessao["uid"], form)
+                if plano_id:
+                    return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote("Plano de aula salvo."))
+                return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
+
+            if rota == "planejamento/parecer":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas a coordenação pode validar ou devolver planos.", status=403)
+                plano_id = int(form.get("plano_id") or 0)
+                ok_parecer = db.registrar_parecer(conn, eid, plano_id, form.get("status") or "Pendente",
+                                                  form.get("parecer", ""), sessao["uid"])
+                msg = "Parecer registrado: plano atualizado pela coordenação." if ok_parecer else "Plano não encontrado nesta escola."
+                return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote(msg))
+
+            if rota == "planejamento/excluir":
+                plano_existente = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0))
+                if sessao["papel"] == "professor" and plano_existente:
+                    turma_atual = db.turma(conn, eid, plano_existente["turma_id"])
+                    if not turma_atual or turma_atual["professor_id"] != sessao["uid"]:
+                        return self._enviar("Plano de outra turma/professor.", status=403)
+                if sessao["papel"] == "coordenador":
+                    return self._enviar("A coordenação corrige planos com parecer; não exclui o plano do professor.", status=403)
+                if (plano_existente and sessao["papel"] == "professor"
+                        and plano_existente["status"] in ("Pendente", "Validado")):
+                    return self._redirect(f"{prefixo}/planejamento/{plano_existente['id']}?msg=" + urllib.parse.quote(
+                        "Plano enviado para a coordenação não pode ser excluído pelo professor."))
+                db.excluir_plano(conn, eid, int(form.get("plano_id") or 0))
+                return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Plano excluído."))
+
+            if rota == "importar":
+                res = db.importar_alunos_csv(conn, eid, form.get("csv", ""))
+                # Mostra o resultado na propria pagina: regrava via query simples nao comporta dict,
+                # entao renderiza direto.
+                escola = conn.execute("SELECT * FROM escolas WHERE id=?", (eid,)).fetchone()
+                ctx = self._ctx(conn, sessao, escola, prefixo)
+                return self._enviar(paginas.pagina_importar(ctx, res))
+
+            return self._enviar("Rota nao encontrada.", status=404)
+        finally:
+            conn.close()
+
+    def log_message(self, fmt, *args):
+        pass  # silencioso
+
+
+if __name__ == "__main__":
+    db.init_db()
+    porta = int(os.environ.get("PORT", "8000"))
+    print(f"Professor Online multi-escola em http://0.0.0.0:{porta}")
+    print("Escolas: /e/escola-paroquial-padre-pio/ e /e/escola-exemplo/ (ou subdominios em producao)")
+    ThreadingHTTPServer(("0.0.0.0", porta), Handler).serve_forever()

@@ -1,1 +1,159 @@
-# naubert-bot
+# Professor Online — clone multi-escola (Diário de Classe)
+
+Sistema em construção inspirado no Professor Online do EduGestão
+(`lagoverde.edugestao.com/professor`), já nascido **multi-escola**: um backend
+e um banco só, dados separados por `escola_id`. Duas escolas do mesmo
+município trabalham **simultaneamente** no mesmo sistema, sem ver os dados
+uma da outra.
+
+> ⚠️ Importante: este projeto **não** é dono do `edugestao.com`. Conectar
+> direto dentro do sistema oficial da SEMED só com API/acesso liberado por
+> eles. Sem API oficial, a ponte é a **importação por CSV** (relação de
+> alunos exportada do EduGestão), já implementada em "Importar do EduGestão".
+> Se a SEMED um dia liberar uma API, basta plugar um conector no lugar do
+> importador — o restante do sistema não muda.
+
+## Como funciona a simultaneidade
+
+```
+escola-paroquial-padre-pio.seusite.com ─┐
+                                        ├─► este servidor (app.py) ─► mesmo banco (SQLite)
+escola-exemplo.seusite.com ─────────────┘        filtro por escola_id em toda consulta
+```
+
+1. Cada escola é uma linha na tabela `escolas`, com `slug` próprio.
+2. A escola da sessão é resolvida **no servidor** (caminho `/e/<slug>/…`,
+   subdomínio `<slug>.dominio…` ou seleção no login) e guardada na sessão.
+3. Toda consulta SQL filtra por esse `escola_id` — o navegador não manda
+   na escola, então um professor não acessa turma/aluno/comunicado da outra.
+4. Usuário **gestor da rede** (`escola_id` nulo) escolhe a escola no login e
+   enxerga qualquer uma da rede — útil para a secretaria municipal.
+
+## Rodar (sem instalar nada — só Python 3.11+)
+
+```bash
+python3 app.py            # PORT=8000 por padrão; banco criado em data/app.db
+```
+
+Acesse **`/e/escola-paroquial-padre-pio/`** ou **`/e/escola-exemplo/`**
+(também dá pra entrar por `/login` escolhendo a escola). A escola principal
+da demonstração é a **Escola Paroquial Padre Pio**; a outra escola continua
+no mesmo sistema para provar o isolamento simultâneo.
+
+### Usuários de demonstração (trocar antes de produção!)
+
+| Escola | Usuário **fictício** | CPF | Senha |
+|---|---|---|---|
+| Escola Paroquial Padre Pio | Maria José da Silva (professora) | `11111111111` | `prof123` |
+| Escola Paroquial Padre Pio | Fernanda Costa (coordenadora — corrige planos) | `33333333333` | `coord123` |
+| Centro Educacional Exemplo | Carlos Eduardo Pereira (professor) | `22222222222` | `prof123` |
+| Centro Educacional Exemplo | Ricardo Almeida (coordenador) | `44444444444` | `coord123` |
+| Gestor da rede | Ana Paula Ribeiro | `00000000000` | `admin123` |
+
+A tela de login é fictícia (selo "ambiente fictício de demonstração") e tem
+botões de acesso rápido: um clique entra com cada perfil demo. Alunos, notas,
+faltas e planos gerados automaticamente também são fictícios.
+
+## O que já funciona
+
+- **Página pública inicial** (`/`) da Escola Paroquial Padre Pio com os
+  módulos do sistema, e **login** (`/login`) em cartão simples com máscara
+  de CPF e mostrar/ocultar senha.
+- Login fictício por CPF + senha (hash com PBKDF2), sessão com token + CSRF,
+  com botões de acesso rápido para os perfis demo.
+- **Visual institucional em azul** (sem degradês chamativos, sem animação de
+  "vitrine"): menu lateral com Dashboard, **Área do Professor**, Minhas
+  Turmas, Diário de Classe, Planejamento, Avaliações, Calendário,
+  Comunicados, Bate-Papo e Tutorial; topo com escola ativa, usuário e avatar.
+- **Dashboard completo**: hero da **Escola Paroquial Padre Pio**, cards de
+  turmas/alunos/aulas/avaliações, média geral e frequência geral, caixa
+  "Conferir antes do relatório" (alunos <75% de frequência, sem notas, abaixo
+  da média, planos em rascunho), desempenho por turma, alunos com mais faltas,
+  próximos planos e avaliações, comunicados recentes e acesso rápido.
+- Turmas e alunos (detalhe por turma, com link para o boletim do aluno).
+- **Área do Professor**: tela-guia do preenchimento no fluxo dos diários
+  oficiais — 1) plano BNCC enviado à coordenação, 2) aula registrada +
+  chamada, 3) avaliação e notas, 4) conferência no boletim — com a situação
+  de cada etapa por turma e a fila de planos pendentes/devolvidos.
+- **Diário de classe / faltas**: primeiro o formulário **Nova Aula ·
+  Conteúdo ministrado** (data, disciplina, quantidade de aulas, conteúdo e
+  observações), depois a chamada do dia (todos presentes por padrão; o
+  professor só marca falta/falta justificada — justificada continua
+  contando nos 75%), nota rápida do dia, tabela **Registros Diários** das
+  aulas da turma, faltas acumuladas e resumo dos mais faltosos.
+- **Notas**: criar avaliação (turma, disciplina, tipo, bimestre, data) e lançar
+  nota 0–10 por aluno, com média e pendentes calculados.
+- **Boletim**: por aluno — média geral e por disciplina, faltas (e justificadas),
+  % de frequência e situação; detalhe do aluno com todas as notas e faltas.
+  Regra **fictícia** de demonstração, ajustável em `db.py`: média ≥ 6,0
+  aprovado · 4,0–5,9 recuperação · frequência < 75% = risco por faltas.
+- **Planos de aula (BNCC) + correção da coordenação**: plano completo por
+  turma/disciplina (unidade temática, objeto de conhecimento, habilidade
+  BNCC, objetivo, conteúdo, metodologia, recursos, atividade avaliativa,
+  adaptações, referências) com status Rascunho/Pendente/Validado/Devolvido
+  e filtros por turma/status. O professor salva como **Pendente** para
+  enviar; enquanto Pendente/Validado ele **não edita nem exclui** o plano.
+  A **coordenação** (login próprio por escola) abre a fila de pendentes,
+  confere o plano e registra **parecer**: **Validado** aprova;
+  **Devolvido** devolve com a orientação escrita e o plano volta a ficar
+  editável para o professor ajustar. A devolutiva aparece no plano e na
+  lista de planejamento.
+- **Avaliações**: filtros por turma/disciplina/bimestre, agrupamento por
+  bimestre, tabela de avaliações e resumo de notas por aluno.
+- **Calendário Escolar 2026** fictício: cards de dias letivos/meta LDB,
+  meses com eventos, períodos letivos de 200 dias, próximas avaliações,
+  planos de aula próximos e as **aulas registradas no diário** (conteúdo
+  ministrado) da escola.
+- Comunicados com busca, recebidos/enviados e publicação isolada por escola.
+- Bate-Papo visual por escola (envio em tempo real numa próxima etapa) e
+  Tutorial do Professor em 7 módulos/29 passos.
+- **Importar alunos por CSV** (`nome;matricula;turma`) para a escola logada —
+  turma nova é criada automaticamente; funciona como ponte com os dados
+  exportados do EduGestão.
+- Página "Escolas conectadas" mostrando as escolas da rede e seus totais.
+- API JSON mínima: `GET /api/status` (público), `GET /api/turmas` e
+  `GET /api/boletim?turma_id=N` (autenticados, já filtrados pela escola da
+  sessão) — base para um segundo site/front-end consumir o mesmo backend.
+
+## Publicar na internet (link público, abre em qualquer guia/celular)
+
+O preview dentro da Arena só funciona dentro dela. Para ter um link
+público permanente (ex.: `professor-online-padre-pio.onrender.com`):
+
+1. Crie uma conta gratuita em [render.com](https://render.com) e conecte
+   seu GitHub.
+2. **New → Web Service** e escolha este repositório
+   (`naubertty/naubert-bot`, branch `arena/48f93c2d-naubert-bot`) — ou
+   **New → Blueprint** para usar o `render.yaml` que já está pronto.
+3. Confirme: Build `pip install -r requirements.txt` · Start
+   `python3 app.py` (o app lê a porta da variável `PORT` sozinho).
+4. Clique em **Create Web Service**. Em 1–2 minutos o Render mostra o
+   link público no topo da página — esse abre em qualquer navegador.
+
+> No plano gratuito o serviço "dorme" após inatividade e demora ~30s
+> para acordar no primeiro acesso. Os dados demo vivem num SQLite local
+> do serviço; para uso real, ver a seção abaixo.
+
+Alternativa sem publicar: rodar no seu computador — clone o repositório,
+rode `python3 app.py` e abra `http://localhost:8000`.
+
+## Em produção (quando sair do demo)
+
+- Subdomínio por escola apontando para este servidor (nginx/caddy), ou
+  manter `/e/<slug>/`.
+- Trocar SQLite por PostgreSQL se a rede crescer (o `db.py` é o único lugar
+  com SQL — fácil de portar).
+- Senhas reais de professores, HTTPS obrigatório (cookies já `HttpOnly`),
+  e regras da LGPD para dados de alunos.
+- Se a SEMED/EduGestão liberar API ou exportação oficial em outro formato,
+  adaptar `importar_alunos_csv` em `db.py` para o formato deles.
+
+## Estrutura
+
+| Arquivo | Papel |
+|---|---|
+| `app.py` | Servidor HTTP, roteamento, sessão/CSRF, resolução da escola |
+| `db.py` | Schema, seed das 2 escolas, consultas sempre com `escola_id`, importador CSV |
+| `paginas.py` | HTML/CSS das telas da área logada |
+| `portal.py` | Página pública inicial (`/`) e tela de login (`/login`) |
+| `tema.py` | Tema institucional: ícones SVG, menu recolhível e Tutorial em modal |
