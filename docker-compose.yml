@@ -1,0 +1,35 @@
+# Producao em VPS Hostinger (Docker). O Caddy publica o site com HTTPS automatico.
+# Passo a passo no README, secao "Publicar na Hostinger".
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+      NAUBERT_DB: /data/app.db
+      MODO_DEMO: "0"
+    volumes:
+      - dados:/data
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      DOMINIO: ${DOMINIO:-escola.seudominio.com.br}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_dados:/data
+      - caddy_config:/config
+
+volumes:
+  dados:
+  caddy_dados:
+  caddy_config:

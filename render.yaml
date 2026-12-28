@@ -2,7 +2,7 @@
 # Disco persistente: o SQLite fica em /var/data/app.db (sem disco, os dados somem a cada deploy).
 services:
   - type: web
-    name: professor-online-padre-pio
+    name: professor-online
     env: python
     plan: starter
     buildCommand: pip install -r requirements.txt

@@ -126,8 +126,11 @@ class Handler(BaseHTTPRequestHandler):
         """
         host = (self.headers.get("Host") or "").lower()
         proto = (self.headers.get("X-Forwarded-Proto") or "").lower()
-        if proto == "https" or host.endswith(".e2b.app") or ".e2b.app:" in host:
+        if host.endswith(".e2b.app") or ".e2b.app:" in host:
             return "Path=/; HttpOnly; SameSite=None; Secure"
+        if proto == "https":
+            # Producao atras de HTTPS (proxy): cookie seguro, sem token na URL.
+            return "Path=/; HttpOnly; SameSite=Lax; Secure"
         return "Path=/; HttpOnly; SameSite=Lax"
 
     def _entrar(self, conn, cpf, senha, slug, prefixo):
@@ -146,9 +149,9 @@ class Handler(BaseHTTPRequestHandler):
                 destino = (prefixo + "/dashboard") if prefixo else "/dashboard"
                 host = (self.headers.get("Host") or "").lower()
                 em_iframe = ((self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site"
-                             or host.endswith(".e2b.app") or ".e2b.app:" in host
-                             or (self.headers.get("X-Forwarded-Proto") or "").lower() == "https")
-                if em_iframe:
+                             or host.endswith(".e2b.app") or ".e2b.app:" in host)
+                if em_iframe and (host.endswith(".e2b.app") or ".e2b.app:" in host):
+                    # Token na URL somente no preview (iframe cross-site sem cookie).
                     destino += "?s=" + token
                 self._redirect(destino, [
                     f"sessao={token}; {attrs}",

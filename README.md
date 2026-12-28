@@ -59,7 +59,33 @@ Modelo completo: `.env.example`.
 - **Sessão:** token aleatório em cookie `HttpOnly`. Com HTTPS usa `SameSite=None; Secure`; em HTTP local, `SameSite=Lax`.
 - **Proteção contra CSRF** em todos os formulários da área logada e **isolamento por escola** nas consultas.
 
-### Publicação (Render)
+### Publicar na Hostinger (SaaS em VPS com Docker)
+
+Recomendado: **VPS Hostinger com Ubuntu 22.04/24.04** e Docker. O sistema guarda os dados em um arquivo SQLite,
+por isso precisa de disco persistente e de um processo sempre ligado, o que a hospedagem compartilhada não garante.
+
+1. **Domínio:** aponte o registro `A` do domínio (ex.: `diario.suaescola.com.br`) para o IP da VPS.
+2. **Docker:** no hPanel, use o *Docker Manager* da VPS (ou instale com `apt install docker.io docker-compose-v2`).
+3. **Código:** envie o projeto para a VPS (`git clone` do repositório, ou upload do ZIP) em `/opt/professor-online`.
+4. **Configuração:** copie `.env.example` para `.env` e preencha `ESCOLA_NOME`, `ADMIN_CPF`, `ADMIN_NOME`, `ADMIN_SENHA`, `ANO_LETIVO`.
+5. **Domínio no Caddy:** exporte `DOMINIO=diario.suaescola.com.br` (ou edite `Caddyfile`).
+6. **Subir:**
+   ```bash
+   cd /opt/professor-online
+   docker compose up -d --build
+   docker compose logs -f app   # confira "Professor Online em http://0.0.0.0:8000"
+   ```
+   O Caddy emite o certificado HTTPS automaticamente na primeira visita.
+7. **Primeiro acesso:** entre com o `ADMIN_CPF`, troque a senha e **apague `ADMIN_SENHA` do `.env`** (`docker compose up -d` para aplicar).
+8. **Backup diário** (cron na VPS):
+   ```bash
+   docker compose exec app python3 -c "import sqlite3,os;s=sqlite3.connect(os.environ['NAUBERT_DB']);d=sqlite3.connect('/tmp/b.db');s.backup(d);d.close()" && docker cp $(docker compose ps -q app):/tmp/b.db ./backups/app-$(date +%F).db
+   ```
+9. **Atualizar:** `git pull && docker compose up -d --build`. Os dados ficam no volume `dados` e não são perdidos.
+
+Verificação de saúde: `https://seu-dominio/api/status`.
+
+### Publicação alternativa (Render)
 
 O arquivo `render.yaml` já traz o disco persistente (`/var/data`). **Sem disco, o banco é apagado a cada deploy.**
 O disco exige plano pago. No painel, preencha `ESCOLA_NOME`, `ADMIN_CPF`, `ADMIN_NOME` e `ADMIN_SENHA`.
