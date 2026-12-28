@@ -386,12 +386,27 @@ class Handler(BaseHTTPRequestHandler):
                 alunos = db.alunos_da_turma(conn, eid, tsel["id"]) if tsel else []
                 lanc = db.lancamentos(conn, eid, tsel["id"], data) if tsel else {}
                 faltas_acum, resumo_faltas = {}, []
+                disciplinas, disc_sel, meta_info, aulas, lanc_turma = [], "", None, [], {}
                 if tsel:
                     bol = db.boletim_turma(conn, eid, tsel["id"])
                     faltas_acum = {b["aluno"]["id"]: b["faltas"] for b in bol}
                     resumo_faltas = sorted(bol, key=lambda b: b["faltas"], reverse=True)[:5]
-                aulas_lista = db.listar_aulas(conn, eid, pid, turma_id=tsel["id"], limite=20) if tsel else []
-                return self._enviar(paginas.pagina_diario(ctx, turmas, tsel, alunos, lanc, data, query.get("msg", ""), faltas_acum, resumo_faltas, aulas_lista, db.DISCIPLINAS))
+                    disciplinas = db.disciplinas_do_diario(conn, eid, tsel["id"]) or list(db.DISCIPLINAS)
+                    disc_sel = query.get("disciplina", "") if query.get("disciplina") in disciplinas else ""
+                    cfg_diario = db.ano_ativo(conn, eid)
+                    meta_info = paginas.meta_diario(db.slots_horario(conn, eid, tsel["id"]), cfg_diario)
+                    aulas = db.aulas_do_turma(conn, eid, tsel["id"])
+                    lanc_turma = db.lancamentos_turma(conn, eid, tsel["id"])
+                ano_diario = meta_info["ano"] if meta_info else config.ANO_LETIVO
+                bim_fechados = [b for b, v in db.bimestres_status(conn, eid, ano_diario).items() if v]
+                try:
+                    pag = int(query.get("pag", "1"))
+                except ValueError:
+                    pag = 1
+                return self._enviar(paginas.pagina_diario(
+                    ctx, turmas, tsel, disciplinas, disc_sel, meta_info, aulas, alunos, lanc, lanc_turma,
+                    data, pag=pag, msg=query.get("msg", ""), faltas_acum=faltas_acum, resumo=resumo_faltas,
+                    bim_fechados=bim_fechados))
 
             if rota == "comunicados":
                 lista_com = db.comunicados(conn, eid)
@@ -619,7 +634,8 @@ class Handler(BaseHTTPRequestHandler):
                 turma_id = int(form.get("turma_id") or 0)
                 data_aula = form.get("data") or date.today().isoformat()
                 msg = "Aula registrada (conteúdo ministrado salvo)." if aula_id else "Turma inválida para registrar a aula."
-                return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data_aula}&msg=" + urllib.parse.quote(msg))
+                disc_v = urllib.parse.quote(form.get("disciplina", "") or "")
+                return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data_aula}&disciplina={disc_v}&msg=" + urllib.parse.quote(msg))
 
             if rota == "diario/salvar":
                 turma_id = int(form.get("turma_id") or 0)

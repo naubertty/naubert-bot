@@ -5,6 +5,8 @@ def _svg(d):
             f'stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>')
 
 ICONES = {k: _svg(d) for k, d in {
+    "cadeado": "M6 11h12v10H6zM8 11V7a4 4 0 118 0v4",
+    "olho": "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 110 6 3 3 0 010-6z",
     "dashboard": "M4 4h6v8H4zM14 4h6v5h-6zM14 13h6v7h-6zM4 16h6v4H4z",
     "turmas": "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a5 5 0 015-5h4a5 5 0 015 5v1M16 4a4 4 0 010 7M19 15a5 5 0 013 5",
     "diario": "M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14",
@@ -295,6 +297,83 @@ body.recolhido nav a.ativo::before{left:-8px}
 .hor-form{margin-bottom:10px}
 .hor-acoes{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 .hor-vazio-txt{padding:18px 22px}
+/* ---------- diario (layout do print) ---------- */
+.diario-filtros{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 20px;box-shadow:var(--sh);margin-bottom:16px}
+.diario-filtros label{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-2);font-weight:500;margin:0}
+.diario-filtros select{min-width:260px;width:auto;margin:0;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px}
+.diario-filtros input[type=date]{width:auto;margin:0;padding:8px 10px;border-radius:10px;border:1px solid var(--line)}
+.diario-vazio{text-align:center;padding:46px 20px}
+.diario-vazio .vazio-icone{width:56px;height:56px;margin:0 auto 12px;border-radius:16px;background:var(--brand-s);color:var(--brand-e);display:flex;align-items:center;justify-content:center}
+.diario-vazio .vazio-icone .svg{width:26px;height:26px}
+.diario-vazio h2{font-size:18px}
+.meta-card{margin-bottom:16px}
+.meta-card h2{display:flex;align-items:center;gap:10px;font-size:18px}
+.meta-card h2 .svg,.reg-topo h2 .svg{width:20px;height:20px;color:var(--brand)}
+.meta-topo{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.meta-badges{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.badge-cinza,.badge-verde{font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:999px}
+.badge-cinza{background:#f1f5f9;color:var(--ink-2);border:1px solid var(--line)}
+.badge-verde{background:var(--brand-s);color:var(--brand-e);border:1px solid var(--brand-l)}
+.barra-geral{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:14px}
+.barra-geral span{display:block;height:100%;background:linear-gradient(90deg,#3b82f6,#0f9d6e);border-radius:99px;transition:width .6s var(--ease)}
+.meta-scroll{overflow-x:auto;margin-top:6px}
+.meta-tab{width:100%;border-collapse:collapse;font-size:13px}
+.meta-tab th{color:var(--muted);font-weight:600;font-size:12px;padding:8px 4px;text-align:center;border-bottom:1px solid var(--line)}
+.meta-tab th:first-child{text-align:left}
+.meta-tab td{padding:9px 4px;text-align:center;border-bottom:1px solid #f1f5f9}
+.meta-tab .disc-nome{text-align:left;color:var(--ink);font-weight:500;white-space:nowrap}
+.mc-total{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+.mc-total b{font-size:14px}
+.mc{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:24px;padding:0 7px;border-radius:7px;font-size:12px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+.mc-ok{background:#22c55e;color:#fff}
+.mc-parc{background:#eab308;color:#fff}
+.mc-baixo{background:#f97316;color:#fff}
+.mc-sem{background:#e5e7eb;color:#6b7280}
+.mc-prev{background:#fff;color:#2563eb;border:1.5px dashed #2563eb}
+.mc-vazio{color:#cbd5e1}
+.meta-legenda{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:12px}
+.meta-legenda span{display:flex;align-items:center;gap:6px}
+.meta-legenda i{display:inline-block;width:12px;height:12px;border-radius:4px}
+.meta-legenda .mc-ok{background:#22c55e}.meta-legenda .mc-parc{background:#eab308}.meta-legenda .mc-prev{background:#fff;border:1.5px dashed #2563eb}.meta-legenda .mc-baixo{background:#f97316}.meta-legenda .mc-sem{background:#e5e7eb}
+.aviso-bim{display:flex;align-items:center;gap:10px;background:var(--warn-s);color:#92400e;border:1px solid #fde68a;border-radius:12px;padding:12px 16px;font-size:14px;margin-bottom:14px}
+.aviso-bim .svg{width:18px;height:18px;flex-shrink:0}
+.reg-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.reg-topo h2{display:flex;align-items:center;gap:10px;font-size:18px}
+.reg-scroll{overflow-x:auto}
+.reg-tab{width:100%;border-collapse:collapse;font-size:13.5px}
+.reg-tab th{color:var(--muted);font-weight:600;font-size:12.5px;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.reg-tab td{padding:12px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle;color:var(--ink-2)}
+.reg-tab tr:hover td{background:#fafcfb}
+.reg-tab td b{color:var(--ink)}
+.cont-col{max-width:420px}
+.bim-pill{display:inline-block;font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:3px 9px;color:var(--ink-2);white-space:nowrap}
+.olho{background:none;border:1px solid var(--line);border-radius:9px;padding:6px;cursor:pointer;color:var(--ink-2);display:inline-flex}
+.olho:hover{background:var(--brand-s);color:var(--brand-e);border-color:var(--brand-l)}
+.olho .svg{width:16px;height:16px}
+.vazio-td{text-align:center;color:var(--muted);padding:26px!important}
+.paginacao{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:14px}
+.paginacao div{display:flex;gap:6px}
+.pg{min-width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;border:1px solid var(--line);color:var(--ink-2);text-decoration:none;font-weight:600}
+.pg:hover{background:#f8fafc;text-decoration:none}
+.pg-atual{background:#2563eb;color:#fff;border-color:#2563eb}
+.reg-modal{width:min(720px,94vw)}
+.reg-corpo{padding:18px 22px;max-height:64vh;overflow-y:auto}
+.reg-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.reg-info small{display:block;color:var(--muted);font-size:12px}
+.reg-info b{font-size:14px;color:var(--ink)}
+.reg-corpo h4{margin:18px 0 6px;font-size:13px;color:var(--ink-2)}
+.reg-texto{white-space:pre-wrap;line-height:1.6;color:var(--ink);margin:0;font-size:14px}
+.freq-scroll{max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:12px}
+.freq-tab{width:100%;border-collapse:collapse;font-size:13.5px}
+.freq-tab td{padding:8px 12px;border-bottom:1px solid #f1f5f9}
+.freq-tab .num-col{width:42px;color:var(--muted)}
+.freq-tab .st-col{width:56px;text-align:center}
+.reg-modal .hor-foot{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.reg-form{padding:18px 22px}
+.reg-form .form-cheio{grid-column:1/-1}
+.chamada summary{display:flex;flex-direction:column;gap:2px}
+.chamada summary small{font-weight:400;color:var(--muted)}
+.chamada .sub{margin-top:10px}
 @media(max-width:760px){.acessos{grid-template-columns:1fr 1fr}.acc{min-height:118px;padding:14px}}
 /* ---------- cadastros (turmas, alunos, disciplinas, aulas) ---------- */
 .cadastro{padding:14px 18px}

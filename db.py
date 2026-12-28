@@ -1425,3 +1425,36 @@ def excluir_horario(conn, escola_id, turma_id, dia, aula):
                  (escola_id, turma_id, dia, aula))
     conn.commit()
     return True, "Aula removida do horário."
+
+
+def disciplinas_do_diario(conn, escola_id, turma_id):
+    """Disciplinas da turma: vinculadas (turma_disciplinas) ou com aula no horário."""
+    rows = conn.execute(
+        """SELECT disciplina FROM turma_disciplinas WHERE escola_id=? AND turma_id=?
+           UNION SELECT disciplina FROM horarios WHERE escola_id=? AND turma_id=?""",
+        (escola_id, turma_id, escola_id, turma_id)).fetchall()
+    return sorted(r[0] for r in rows)
+
+
+def slots_horario(conn, escola_id, turma_id):
+    """Aulas previstas por disciplina e dia da semana (1=Seg ... 5=Sex)."""
+    return [{"disciplina": r["disciplina"], "dia": r["dia"], "n": r["n"]} for r in conn.execute(
+        """SELECT disciplina, dia, COUNT(*) n FROM horarios WHERE escola_id=? AND turma_id=?
+           GROUP BY disciplina, dia""", (escola_id, turma_id)).fetchall()]
+
+
+def aulas_do_turma(conn, escola_id, turma_id):
+    return conn.execute(
+        """SELECT a.*, u.nome professor_nome FROM aulas a LEFT JOIN usuarios u ON u.id=a.professor_id
+           WHERE a.escola_id=? AND a.turma_id=? ORDER BY a.data DESC, a.id DESC""",
+        (escola_id, turma_id)).fetchall()
+
+
+def lancamentos_turma(conn, escola_id, turma_id):
+    """Chamada de todas as datas da turma: {data: {aluno_id: lancamento}}."""
+    mapa = {}
+    for r in conn.execute("SELECT * FROM diario_lancamentos WHERE escola_id=? AND turma_id=?",
+                          (escola_id, turma_id)).fetchall():
+        mapa.setdefault(r["data"], {})[r["aluno_id"]] = r
+    return mapa
+

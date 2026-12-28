@@ -1,6 +1,7 @@
 """Paginas HTML do clone (visual refinado a partir das referencias do Professor Online)."""
 import calendar as _calendario
 import html
+import urllib.parse
 from datetime import date as _date
 
 import config
@@ -483,84 +484,268 @@ def _acoes_aula(ctx, a):
             f'<button type="submit" class="btn btn-perigo">Excluir</button></form>')
 
 
-def pagina_diario(ctx, turmas_lista, turma_sel, alunos, lanc, data, msg="", faltas_acum=None, resumo=None, aulas_lista=None, disciplinas=None):
+MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+DIAS_LONGOS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+
+
+def meta_diario(slots, ano_cfg):
+    """Meta de aulas por disciplina e mes: aulas previstas no horario em cada dia letivo do ano."""
+    ano, inicio, fim, _fer, _ri, _rf, eh_letivo = calendario_letivo(ano_cfg)
+    por_dia = {}
+    for s_ in slots:
+        por_dia.setdefault(s_["dia"], []).append((s_["disciplina"], s_["n"]))
+    meta, dias = {}, 0
+    d = inicio
+    from datetime import timedelta as _td
+    while d <= fim:
+        if eh_letivo(d):
+            dias += 1
+            for disc, n in por_dia.get(d.weekday() + 1, []):
+                meta.setdefault(disc, [0] * 13)[d.month] += n
+        d += _td(days=1)
+    return {"meta": meta, "dias_letivos": dias, "ano": ano}
+
+
+def _mes_atual_do_ano(ano):
+    hoje = _date.today()
+    if ano > hoje.year:
+        return 0
+    if ano < hoje.year:
+        return 12
+    return hoje.month
+
+
+def _celula_meta(meta_n, real_n, mes, mes_atual):
+    if mes > mes_atual:
+        if meta_n:
+            return f'<span class="mc mc-prev" title="agendadas (data futura, ainda não contam)">+{meta_n}</span>'
+        return '<span class="mc mc-vazio">–</span>'
+    if not meta_n:
+        return f'<span class="mc mc-ok">{real_n}</span>' if real_n else '<span class="mc mc-vazio">–</span>'
+    if real_n >= meta_n:
+        cls = "mc-ok"
+    elif real_n > 0 and real_n >= meta_n / 2:
+        cls = "mc-parc"
+    elif real_n > 0:
+        cls = "mc-baixo"
+    else:
+        cls = "mc-sem"
+    return f'<span class="mc {cls}">{real_n}</span>'
+
+
+def _quadro_meta(disciplinas, meta_info, aulas):
+    """Tabela Meta de Aulas por Disciplina (mes a mes), progresso geral e total."""
+    ano = meta_info["ano"]
+    mes_atual = _mes_atual_do_ano(ano)
+    real = {}
+    for a in aulas:
+        try:
+            mes = int(a["data"][5:7])
+        except (TypeError, ValueError):
+            continue
+        real.setdefault(a["disciplina"], [0] * 13)[mes] += a["quantidade"]
+    cab = "".join(f"<th>{m}</th>" for m in MESES_CURTOS)
+    linhas, tot_real, tot_meta = "", 0, 0
+    for disc in disciplinas:
+        m_meta = meta_info["meta"].get(disc, [0] * 13)
+        m_real = real.get(disc, [0] * 13)
+        celulas = "".join(f"<td>{_celula_meta(m_meta[m], m_real[m], m, mes_atual)}</td>" for m in range(1, 13))
+        t_meta = sum(m_meta[m] for m in range(1, 13 if mes_atual == 12 else mes_atual + 1))
+        t_real = sum(m_real)
+        tot_real += t_real
+        tot_meta += sum(m_meta)
+        cls = "mc-ok" if t_meta and t_real >= t_meta else "mc-parc"
+        linhas += (f'<tr><td class="disc-nome">{e(disc)}</td>{celulas}'
+                   f'<td class="mc-total"><b class="{cls}">{t_real}</b>/{sum(m_meta)}</td></tr>')
+    pct = min(100, round(100 * tot_real / tot_meta)) if tot_meta else 0
+    tabela = (f'<div class="meta-scroll"><table class="meta-tab"><tr><th>Disciplina</th>{cab}<th>Total</th></tr>'
+              f'{linhas}</table></div>') if disciplinas else ""
+    legenda = ('<div class="meta-legenda"><span><i class="mc-ok"></i>≥ meta</span>'
+               '<span><i class="mc-parc"></i>parcial</span>'
+               '<span><i class="mc-prev"></i>agendadas (futuro)</span>'
+               '<span><i class="mc-baixo"></i>baixo</span>'
+               '<span><i class="mc-sem"></i>sem registro</span></div>')
+    return tabela, legenda, pct
+
+
+def _freq_modal(alunos, lanc_data):
+    if not alunos:
+        return '<p class="sub">Nenhum aluno cadastrado nesta turma.</p>'
+    linhas = ""
+    for i, a in enumerate(alunos, 1):
+        l = lanc_data.get(a["id"]) if lanc_data else None
+        if l is None:
+            st = '<span class="tag tag-cinza">–</span>'
+        elif l["presente"]:
+            st = '<span class="tag">P</span>'
+        else:
+            st = ('<span class="tag tag-amarela">J</span>' if l["justificada"]
+                  else '<span class="tag tag-vermelha">F</span>')
+        linhas += f'<tr><td class="num-col">{i}</td><td>{e(a["nome"])}</td><td class="st-col">{st}</td></tr>'
+    return f'<div class="freq-scroll"><table class="freq-tab">{linhas}</table></div>'
+
+
+def _modal_registro(ctx, a, alunos, lanc_data):
+    try:
+        d = _date.fromisoformat(a["data"])
+        data_br, dia_sem = d.strftime("%d/%m/%Y"), DIAS_LONGOS[d.weekday()]
+    except Exception:
+        data_br, dia_sem = a["data"], ""
+    return (f'<dialog class="hor-modal reg-modal" id="reg-{a["id"]}">'
+            f'<div class="hor-head"><b>Registro - {e(data_br)} <span class="tag">Registrado</span></b>'
+            f'<button type="button" class="hor-x" aria-label="Fechar" '
+            f'onclick="this.closest(\'dialog\').close()">×</button></div>'
+            f'<div class="reg-corpo">'
+            f'<div class="reg-info"><div><small>Dia</small><b>{e(dia_sem)}</b></div>'
+            f'<div><small>Disciplina</small><b>{e(a["disciplina"])}</b></div>'
+            f'<div><small>Quantidade de aulas</small><b>{a["quantidade"]}</b></div>'
+            f'<div><small>Registrado por</small><b>{e(a["professor_nome"] or "—")}</b></div></div>'
+            f'<h4>Conteúdo ministrado</h4><p class="reg-texto">{e(a["conteudo"])}</p>'
+            f'<h4>Observações</h4><p class="reg-texto">{e(a["observacoes"] or "Nenhuma observação.")}</p>'
+            f'<h4>Frequência dos alunos</h4>{_freq_modal(alunos, lanc_data)}'
+            f'</div><div class="hor-foot">{_acoes_aula(ctx, a)}'
+            f'<button type="button" class="btn btn-sec" onclick="this.closest(\'dialog\').close()">Fechar</button>'
+            f'</div></dialog>')
+
+
+def pagina_diario(ctx, turmas_lista, turma_sel, disciplinas, disc_sel, meta_info, aulas, alunos,
+                  lanc, lanc_turma, data, pag=1, msg="", faltas_acum=None, resumo=None,
+                  bim_fechados=None, por_pagina=10):
     p = ctx["prefixo"]
     faltas_acum = faltas_acum or {}
-    opcoes = "".join(f'<option value="{t["id"]}" {"selected" if turma_sel and t["id"]==turma_sel["id"] else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
-    linhas = ""
-    presentes = faltas = justif = 0
-    if turma_sel:
-        for a in alunos:
-            l = lanc.get(a["id"])
-            marcado = "checked" if (l is None or l["presente"]) else ""
-            just = "checked" if (l is not None and l["justificada"]) else ""
-            if l is not None:
-                if l["presente"]:
-                    presentes += 1
-                else:
-                    faltas += 1
-                    justif += 1 if l["justificada"] else 0
-            nota = (str(l["nota"]).replace(".", ",") if l and l["nota"] is not None else "")
-            linhas += (f'<tr><td>{e(a["nome"])}</td><td>{e(a["matricula"])}</td>'
-                       f'<td><input type="checkbox" name="presente_{a["id"]}" {marcado} style="width:auto"></td>'
-                       f'<td><input type="checkbox" name="justificada_{a["id"]}" {just} style="width:auto" title="Falta justificada (continua contando no %)"></td>'
-                       f'<td><input name="nota_{a["id"]}" value="{e(nota)}" inputmode="decimal" placeholder="—" style="width:90px"></td>'
-                       f'<td>{faltas_acum.get(a["id"], 0)}</td></tr>')
-    form = f"""<form method="post" action="{p}/diario/salvar">
-      <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-      <input type="hidden" name="turma_id" value="{turma_sel['id'] if turma_sel else ''}">
-      <input type="hidden" name="data" value="{e(data)}">
-      <p style="font-size:13px;color:#6b7280;margin-bottom:10px">Neste dia: <b>{presentes}</b> presente(s) · <b>{faltas}</b> falta(s) ({justif} justificada(s)).
-      Desmarque "Presente" para lançar falta. A nota aqui é um registro rápido do dia — as notas oficiais por avaliação ficam em <b>Notas</b>.</p>
-      <table><tr><th>Aluno</th><th>Matrícula</th><th>Presente</th><th>Falta justif.</th><th>Nota rápida</th><th>Faltas acum.</th></tr>{linhas}</table>
-      <p style="margin-top:16px"><button type="submit">Salvar diário</button></p></form>""" if turma_sel else ""
-    resumo_html = ""
-    if resumo:
-        itens = "".join(f"<li><a href=\"{p}/boletim/aluno/{r['aluno']['id']}\">{e(r['aluno']['nome'])}</a> — {r['faltas']} falta(s), {fmt(r['frequencia'])}% de frequência {tag_situacao(r['situacao'])}</li>" for r in resumo)
-        resumo_html = f"<div class='caixa'><h2>🚩 Faltas acumuladas na turma</h2><p class='sub'>Quem mais faltou no período registrado (mínimo 75% de presença)</p><ul style='margin-left:20px;line-height:2'>{itens or '<li>Sem faltas registradas.</li>'}</ul></div>"
-    disciplinas = disciplinas or []
-    op_disc = "".join(f"<option>{e(d)}</option>" for d in disciplinas)
-    aula_form = f"""<form method="post" action="{p}/diario/aula" style="border:1px solid #dbe7f3;border-radius:12px;padding:16px;margin-top:14px">
-      <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-      <input type="hidden" name="turma_id" value="{turma_sel['id'] if turma_sel else ''}">
-      <div class="form-grid">
-        <div><label>Data da aula</label><input type="date" name="data" value="{e(data)}"></div>
-        <div><label>Disciplina</label><select name="disciplina">{op_disc}</select></div>
-        <div><label>Quantidade de aulas</label><input type="number" name="quantidade" value="1" min="1" max="10"></div>
-        <div><label>Conteúdo ministrado *</label><input name="conteudo" required placeholder="Ex.: Contagem de coleções até 30"></div>
-        <div class="form-cheio"><label>Observações (atividade diferenciada, ocorrências)</label><input name="observacoes" placeholder="Opcional"></div>
-      </div><p style="margin-top:12px"><button type="submit">Registrar aula</button></p></form>""" if turma_sel else ""
-    dias_semana = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
-    linhas_aulas = ""
-    for a in (aulas_lista or []):
+    bim_fechados = bim_fechados or []
+    opt_turma = "".join(f'<option value="{t["id"]}" {"selected" if turma_sel and t["id"] == turma_sel["id"] else ""}>'
+                        f'{e(t["nome"])}</option>' for t in turmas_lista)
+    opt_disc = '<option value="">Escolha uma disciplina</option>' + "".join(
+        f'<option value="{e(d)}" {"selected" if d == disc_sel else ""}>{e(d)}</option>' for d in disciplinas)
+    filtros = f"""<form method="get" action="{p}/diario" class="diario-filtros">
+      <label>Turma: <select name="turma_id" onchange="this.form.submit()"><option value="">Escolha uma turma</option>{opt_turma}</select></label>
+      <label>Disciplina: <select name="disciplina" onchange="this.form.submit()" {'disabled' if not turma_sel else ''}>{opt_disc}</select></label>
+      <noscript><button type="submit" class="btn">Ver</button></noscript></form>"""
+    if not turma_sel:
+        vazio = ("", "Selecione uma turma", "Escolha uma turma acima para visualizar e gerenciar o diário de classe.")
+    elif not disc_sel:
+        vazio = ("", "Selecione uma disciplina", "Escolha uma disciplina para ver os registros do diário.")
+    else:
+        vazio = None
+    if vazio:
+        return layout("Diário de Classe", ctx, f"""{_aviso_msg(msg)}{filtros}
+          <div class="caixa diario-vazio"><div class="vazio-icone">{ICONES["diario"]}</div>
+          <h2>{vazio[1]}</h2><p class="sub">{vazio[2]}</p></div>""", "diario")
+
+    ano = meta_info["ano"]
+    tabela_meta, legenda, pct = _quadro_meta(disciplinas, meta_info, aulas)
+    bim_txt = ", ".join(b.split(" ")[0] for b in bim_fechados)
+    aviso_bim = (f'<div class="aviso-bim">{ICONES["cadeado"]} '
+                 f'{bim_txt} bimestre(s) fechado(s) pela gestão. Não é possível lançar ou alterar registros.</div>'
+                 if bim_fechados else "")
+    meta_card = f"""<section class="caixa meta-card">
+      <div class="meta-topo"><div><h2>{ICONES["diario"]} Meta de Aulas por Disciplina</h2>
+      <p class="sub">Meta calculada com base no horário da turma, sobre os dias letivos do calendário escolar de {ano}.</p></div>
+      <div class="meta-badges"><span class="badge-cinza">{len(aulas)} registros no ano</span>
+      <span class="badge-verde">Calendário {ano}: {meta_info["dias_letivos"]} dias letivos</span></div></div>
+      <div class="barra-geral"><span style="width:{pct}%"></span></div>
+      <p class="sub" style="margin:6px 0 10px">Progresso geral: {pct}%</p>
+      {tabela_meta or '<p class="sub">Cadastre o horário da turma para calcular a meta.</p>'}
+      {legenda}</section>"""
+
+    registros = [a for a in aulas if a["disciplina"] == disc_sel]
+    total_pag = max(1, -(-len(registros) // por_pagina))
+    pag = min(max(1, pag), total_pag)
+    pagina_regs = registros[(pag - 1) * por_pagina: pag * por_pagina]
+    modais, linhas = "", ""
+    for a in pagina_regs:
         try:
             d = _date.fromisoformat(a["data"])
-            dia_sem = dias_semana[d.weekday()]
-            bim = f"{(d.month - 1) // 3 + 1}º Bim."
-            data_br = d.strftime("%d/%m/%Y")
+            dia_sem, bim, data_br = DIAS_LONGOS[d.weekday()], f"{(d.month - 1) // 3 + 1}º Bim.", d.strftime("%d/%m/%Y")
         except Exception:
             dia_sem, bim, data_br = "", "", a["data"]
-        linhas_aulas += (f"<tr><td><b>{e(data_br)}</b></td><td>{e(dia_sem)}</td><td>{e(bim)}</td><td>{a['quantidade']}</td>"
-                         f"<td><b>{e(a['disciplina'])}</b> — {e(a['conteudo'])}</td><td><span class='tag'>Registrado</span></td>"
-                         f"<td>{_acoes_aula(ctx, a)}</td></tr>")
-    registros_html = f"""<div class="caixa"><h2>Registros Diários</h2><p class="sub">Aulas registradas nesta turma (conteúdo ministrado). A coordenação acompanha estes registros e o status do diário.</p>
-    <table><tr><th>Data</th><th>Dia</th><th>Bimestre</th><th>Aulas</th><th>Conteúdo</th><th>Status</th><th></th></tr>{linhas_aulas or '<tr><td colspan="7">Nenhuma aula registrada ainda. Use o formulário acima.</td></tr>'}</table></div>""" if turma_sel else ""
-    resumo_dia = f"""<div class="grid3" style="margin-top:18px">
-      <div class="card-stat"><small>Presentes no lançamento</small><div class="num">{presentes}</div><span>conforme o último salvamento</span></div>
-      <div class="card-stat"><small>Faltas no dia</small><div class="num">{faltas}</div><span>{justif} justificada(s)</span></div>
-      <div class="card-stat"><small>Alunos na turma</small><div class="num">{len(alunos)}</div><span>{e(turma_sel['nome']) if turma_sel else ''}</span></div>
-    </div>""" if turma_sel else ""
-    conteudo = f"""<div class="caixa"><h2>Diário de Classe</h2><p class="sub">Selecione a turma, confira a data e lance a chamada — os registros ficam somente nesta escola. Falta justificada continua entrando no percentual de 75%; a marca serve para acompanhamento da família e da secretaria.</p>
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
-    <form method="get" action="{p}/diario" class="filtro-barra">
-      <div style="flex:2;min-width:220px"><label>Turma</label><select name="turma_id">{opcoes}</select></div>
-      <div style="flex:1;min-width:160px"><label>Data</label><input type="date" name="data" value="{e(data)}"></div>
-      <div><button type="submit" class="btn-sec">Carregar</button></div></form>
-    {resumo_dia}
-    <h2 style="margin-top:22px">Nova Aula · Conteúdo ministrado</h2><p class="sub">Registre o que foi dado antes (ou junto) da chamada: data, disciplina, quantidade de aulas e conteúdo — é este registro que a coordenação acompanha.</p>
-    {aula_form}
-    <h2 style="margin-top:22px">Chamada do dia</h2><p class="sub">Todos entram como presentes: desmarque “Presente” só para quem faltou e marque a justificativa quando houver. A nota rápida é um registro do dia; as notas oficiais ficam em Avaliações/Lançar Notas.</p>
-    <div style="margin-top:10px">{form}</div></div>{registros_html}{resumo_html}"""
+        resumo_txt = a["conteudo"] if len(a["conteudo"]) <= 90 else a["conteudo"][:87] + "..."
+        linhas += (f'<tr><td><b>{e(data_br)}</b></td><td>{e(dia_sem)}</td><td><span class="bim-pill">{e(bim)}</span></td>'
+                   f'<td>{a["quantidade"]}</td><td class="cont-col">{e(resumo_txt)}</td>'
+                   f'<td><span class="tag">Registrado</span></td>'
+                   f'<td><button type="button" class="olho" aria-label="Ver registro" '
+                   f'onclick="document.getElementById(\'reg-{a["id"]}\').showModal()">{ICONES["olho"]}</button></td></tr>')
+        modais += _modal_registro(ctx, a, alunos, lanc_turma.get(a["data"], {}))
+    if not registros:
+        corpo = '<tr><td colspan="7" class="vazio-td">Nenhum registro nesta disciplina ainda. Use “+ Registrar aula”.</td></tr>'
+    else:
+        corpo = linhas
+    links = ""
+    if total_pag > 1:
+        base = f"{p}/diario?turma_id={turma_sel['id']}&disciplina={urllib.parse.quote(disc_sel)}&data={e(data)}"
+        links = "".join(f'<a class="pg{" pg-atual" if n == pag else ""}" href="{base}&pag={n}">{n}</a>'
+                        for n in range(1, total_pag + 1))
+    paginacao = (f'<div class="paginacao"><span>Mostrando {(pag - 1) * por_pagina + 1 if registros else 0} a '
+                 f'{min(pag * por_pagina, len(registros))} de {len(registros)} registros</span>'
+                 f'<div>{links}</div></div>') if registros else ""
+    tabela = (f'<div class="reg-scroll"><table class="reg-tab"><tr><th>Data</th><th>Dia</th><th>Bimestre</th>'
+              f'<th>Aulas</th><th>Conteúdo</th><th>Status</th><th></th></tr>{corpo}</table></div>')
+    nova_aula = ""
+    if turma_sel:
+        nova_aula = f"""<dialog class="hor-modal" id="nova-aula"><div class="hor-head"><b>Registrar aula</b>
+          <button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
+          <form method="post" action="{p}/diario/aula" class="reg-form">
+          <input type="hidden" name="csrf" value="{e(ctx['csrf'])}"><input type="hidden" name="turma_id" value="{turma_sel['id']}">
+          <div class="form-grid">
+            <div><label>Data da aula</label><input type="date" name="data" value="{e(data)}"></div>
+            <div><label>Disciplina</label><select name="disciplina">{''.join(f'<option value="{e(d)}" {"selected" if d == disc_sel else ""}>{e(d)}</option>' for d in disciplinas)}</select></div>
+            <div><label>Quantidade de aulas</label><input type="number" name="quantidade" value="1" min="1" max="10"></div>
+            <div class="form-cheio"><label>Conteúdo ministrado *</label><input name="conteudo" required placeholder="Ex.: Contagem de coleções até 30"></div>
+            <div class="form-cheio"><label>Observações</label><input name="observacoes" placeholder="Opcional"></div>
+          </div>
+          <div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest('dialog').close()">Cancelar</button>
+          <button type="submit" class="btn">Registrar aula</button></div></form></dialog>"""
+    registros_card = f"""<section class="caixa">
+      <div class="reg-topo"><div><h2>{ICONES["diario"]} Registros Diários</h2>
+      <p class="sub">{e(turma_sel['nome'])} • {e(turma_sel['serie'] or '')} • {e(turma_sel['turno'] or '')} • {e(disc_sel)}</p></div>
+      <button type="button" class="btn" onclick="document.getElementById('nova-aula').showModal()">+ Registrar aula</button></div>
+      {aviso_bim}{tabela}{paginacao}</section>"""
+
+    # chamada do dia (mantem o lancamento de presenca, faltas e notas rapidas)
+    presentes = faltas = justif = 0
+    linhas_ch = ""
+    for a in alunos:
+        l = lanc.get(a["id"])
+        marcado = "checked" if (l is None or l["presente"]) else ""
+        just = "checked" if (l is not None and l["justificada"]) else ""
+        if l is not None:
+            if l["presente"]:
+                presentes += 1
+            else:
+                faltas += 1
+                justif += 1 if l["justificada"] else 0
+        nota = (str(l["nota"]).replace(".", ",") if l and l["nota"] is not None else "")
+        linhas_ch += (f'<tr><td>{e(a["nome"])}</td><td>{e(a["matricula"])}</td>'
+                      f'<td><input type="checkbox" name="presente_{a["id"]}" {marcado} style="width:auto"></td>'
+                      f'<td><input type="checkbox" name="justificada_{a["id"]}" {just} style="width:auto" '
+                      f'title="Falta justificada (continua contando no %)"></td>'
+                      f'<td><input name="nota_{a["id"]}" value="{e(nota)}" inputmode="decimal" placeholder="—" style="width:90px"></td>'
+                      f'<td>{faltas_acum.get(a["id"], 0)}</td></tr>')
+    chamada = f"""<details class="caixa chamada"><summary><b>Chamada do dia</b>
+      <small>presença, faltas justificadas e nota rápida de {e(data)}</small></summary>
+      <form method="get" action="{p}/diario" class="diario-filtros" style="margin-top:12px">
+        <input type="hidden" name="turma_id" value="{turma_sel['id']}"><input type="hidden" name="disciplina" value="{e(disc_sel)}">
+        <label>Data: <input type="date" name="data" value="{e(data)}" onchange="this.form.submit()"></label></form>
+      <p class="sub">Neste dia: <b>{presentes}</b> presente(s) · <b>{faltas}</b> falta(s) ({justif} justificada(s)).
+      Desmarque “Presente” só para quem faltou. A nota rápida é um registro do dia; as notas oficiais ficam em Notas.</p>
+      <form method="post" action="{p}/diario/salvar">
+      <input type="hidden" name="csrf" value="{e(ctx['csrf'])}"><input type="hidden" name="turma_id" value="{turma_sel['id']}">
+      <input type="hidden" name="data" value="{e(data)}">
+      <div class="reg-scroll"><table><tr><th>Aluno</th><th>Matrícula</th><th>Presente</th><th>Falta justif.</th><th>Nota rápida</th><th>Faltas acum.</th></tr>
+      {linhas_ch or '<tr><td colspan="6" class="vazio-td">Nenhum aluno cadastrado nesta turma.</td></tr>'}</table></div>
+      <p style="margin-top:14px"><button type="submit">Salvar chamada</button></p></form></details>"""
+
+    resumo_html = ""
+    if resumo:
+        itens = "".join(
+            f"<li><a href=\"{p}/boletim/aluno/{r['aluno']['id']}\">{e(r['aluno']['nome'])}</a> — {r['faltas']} falta(s), "
+            f"{fmt(r['frequencia'])}% de frequência {tag_situacao(r['situacao'])}</li>" for r in resumo)
+        resumo_html = (f"<details class='caixa'><summary><b>Faltas acumuladas na turma</b> "
+                       f"<small>quem mais faltou no período (mínimo 75% de presença)</small></summary>"
+                       f"<ul style='margin:12px 0 0 20px;line-height:2'>{itens}</ul></details>")
+
+    conteudo = f"""{_aviso_msg(msg)}{filtros}{meta_card}{registros_card}{chamada}{resumo_html}{nova_aula}{modais}"""
     return layout("Diário de Classe", ctx, conteudo, "diario")
 
 
@@ -959,10 +1144,9 @@ def _pascoa(ano):
     return _d(ano, mes, dia)
 
 
-def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, aulas_lista=None, ano_cfg=None):
+def calendario_letivo(ano_cfg):
+    """Ano letivo, feriados nacionais, recesso de julho e a regra de dia letivo (compartilhado)."""
     from datetime import timedelta as _td
-    meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
-             "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
     if ano_cfg:
         ano = ano_cfg["ano"]
         try:
@@ -986,6 +1170,14 @@ def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, au
 
     def eh_letivo(d):
         return inicio <= d <= fim and d.weekday() < 5 and d not in feriados and not (recesso_ini <= d <= recesso_fim)
+    return ano, inicio, fim, feriados, recesso_ini, recesso_fim, eh_letivo
+
+
+def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, aulas_lista=None, ano_cfg=None):
+    from datetime import timedelta as _td
+    meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
+             "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
+    ano, inicio, fim, feriados, recesso_ini, recesso_fim, eh_letivo = calendario_letivo(ano_cfg)
 
     classes, textos = {}, {}
     d = inicio
