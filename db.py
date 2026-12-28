@@ -40,7 +40,25 @@ CREATE TABLE IF NOT EXISTS turmas (
     serie TEXT NOT NULL DEFAULT '',
     turno TEXT NOT NULL DEFAULT '',
     professor_id INTEGER REFERENCES usuarios(id),
-    regente INTEGER NOT NULL DEFAULT 0
+    regente INTEGER NOT NULL DEFAULT 0,
+    ano INTEGER NOT NULL DEFAULT 2026
+);
+CREATE TABLE IF NOT EXISTS anos_letivos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL REFERENCES escolas(id),
+    ano INTEGER NOT NULL,
+    inicio TEXT NOT NULL DEFAULT '',
+    fim TEXT NOT NULL DEFAULT '',
+    ativo INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(escola_id, ano)
+);
+CREATE TABLE IF NOT EXISTS auditoria (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escola_id INTEGER NOT NULL,
+    usuario_id INTEGER,
+    acao TEXT NOT NULL DEFAULT '',
+    detalhe TEXT NOT NULL DEFAULT '',
+    criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS alunos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -191,6 +209,7 @@ def _migrar(conn):
                        ("descricao", "TEXT NOT NULL DEFAULT ''")],
         "planos_aula": [("parecer", "TEXT NOT NULL DEFAULT ''"),
                         ("parecer_por", "INTEGER")],
+        "turmas": [("ano", "INTEGER NOT NULL DEFAULT 2026")],
     }
     for tabela, colunas in extras.items():
         atuais = {r[1] for r in conn.execute(f"PRAGMA table_info({tabela})")}
@@ -250,6 +269,130 @@ def _garantir_coordenadores(conn):
     conn.commit()
 
 
+# ------------------------- ano letivo / usuarios / auditoria -------------------------
+PAPEIS = ["professor", "coordenador", "gestor"]
+ANO_PADRAO_INICIO = {2026: ("2026-02-09", "2026-12-18"), 2027: ("2027-02-03", "2027-12-17")}
+
+
+def garantir_anos(conn):
+    """Cada escola tem anos letivos configuraveis; 2027 nasce ativo (proximo ano)."""
+    for esc in conn.execute("SELECT id FROM escolas").fetchall():
+        for ano, (ini, fim) in ANO_PADRAO_INICIO.items():
+            conn.execute(
+                "INSERT OR IGNORE INTO anos_letivos (escola_id, ano, inicio, fim, ativo) VALUES (?,?,?,?,?)",
+                (esc["id"], ano, ini, fim, 1 if ano == 2027 else 0))
+        if not conn.execute("SELECT id FROM anos_letivos WHERE escola_id=? AND ativo=1", (esc["id"],)).fetchone():
+            conn.execute("UPDATE anos_letivos SET ativo=1 WHERE escola_id=? AND ano=2027", (esc["id"],))
+    conn.commit()
+
+
+def ano_ativo(conn, escola_id):
+    row = conn.execute("SELECT * FROM anos_letivos WHERE escola_id=? AND ativo=1", (escola_id,)).fetchone()
+    if row:
+        return row
+    return conn.execute("SELECT * FROM anos_letivos WHERE escola_id=? ORDER BY ano DESC LIMIT 1", (escola_id,)).fetchone()
+
+
+def listar_anos(conn, escola_id):
+    return conn.execute(
+        """SELECT a.*, (SELECT COUNT(*) FROM turmas t WHERE t.escola_id=a.escola_id AND t.ano=a.ano) turmas
+           FROM anos_letivos a WHERE a.escola_id=? ORDER BY a.ano""", (escola_id,)).fetchall()
+
+
+def ativar_ano(conn, escola_id, ano_id):
+    row = conn.execute("SELECT * FROM anos_letivos WHERE id=? AND escola_id=?", (ano_id, escola_id)).fetchone()
+    if not row:
+        return False
+    conn.execute("UPDATE anos_letivos SET ativo=0 WHERE escola_id=?", (escola_id,))
+    conn.execute("UPDATE anos_letivos SET ativo=1 WHERE id=?", (ano_id,))
+    conn.commit()
+    return True
+
+
+def salvar_ano(conn, escola_id, form):
+    try:
+        ano = int(form.get("ano") or 0)
+    except ValueError:
+        return None
+    inicio, fim = (form.get("inicio") or "").strip(), (form.get("fim") or "").strip()
+    if ano < 2020 or ano > 2100 or not inicio or not fim:
+        return None
+    existente = conn.execute("SELECT * FROM anos_letivos WHERE escola_id=? AND ano=?", (escola_id, ano)).fetchone()
+    if existente:
+        conn.execute("UPDATE anos_letivos SET inicio=?, fim=? WHERE id=?", (inicio, fim, existente["id"]))
+        conn.commit()
+        return existente["id"]
+    cur = conn.execute("INSERT INTO anos_letivos (escola_id, ano, inicio, fim, ativo) VALUES (?,?,?,?,0)",
+                       (escola_id, ano, inicio, fim))
+    conn.commit()
+    if form.get("clonar"):
+        virada_ano(conn, escola_id, ano)
+    return cur.lastrowid
+
+
+def virada_ano(conn, escola_id, ano_destino):
+    """Copia turmas+alunos do ano mais recente com turmas para o ano destino (promocao)."""
+    if conn.execute("SELECT COUNT(*) FROM turmas WHERE escola_id=? AND ano=?", (escola_id, ano_destino)).fetchone()[0]:
+        return 0
+    origem = conn.execute(
+        "SELECT ano FROM turmas WHERE escola_id=? AND ano<>? GROUP BY ano ORDER BY ano DESC LIMIT 1",
+        (escola_id, ano_destino)).fetchone()
+    if not origem:
+        return 0
+    clonadas = 0
+    for t in conn.execute("SELECT * FROM turmas WHERE escola_id=? AND ano=? ORDER BY id", (escola_id, origem["ano"])).fetchall():
+        nova = conn.execute(
+            "INSERT INTO turmas (escola_id, nome, serie, turno, professor_id, regente, ano) VALUES (?,?,?,?,?,?,?)",
+            (escola_id, t["nome"], t["serie"], t["turno"], t["professor_id"], t["regente"], ano_destino)).lastrowid
+        for a in conn.execute("SELECT * FROM alunos WHERE turma_id=? AND escola_id=?", (t["id"], escola_id)).fetchall():
+            conn.execute("INSERT INTO alunos (escola_id, turma_id, nome, matricula) VALUES (?,?,?,?)",
+                         (escola_id, nova, a["nome"], a["matricula"]))
+        clonadas += 1
+    conn.commit()
+    return clonadas
+
+
+def criar_usuario(conn, escola_id, nome, cpf, senha, papel):
+    cpf = "".join(c for c in (cpf or "") if c.isdigit())
+    nome = (nome or "").strip()
+    if len(nome) < 3:
+        return None, "Informe o nome completo."
+    if len(cpf) != 11:
+        return None, "CPF deve ter 11 digitos."
+    if papel not in PAPEIS:
+        return None, "Papel invalido."
+    if len(senha or "") < 6:
+        return None, "Senha com pelo menos 6 caracteres."
+    if conn.execute("SELECT id FROM usuarios WHERE cpf=?", (cpf,)).fetchone():
+        return None, "Ja existe usuario com este CPF."
+    uid = _usuario(conn, nome, cpf, senha, papel, escola_id)
+    conn.commit()
+    return uid, ""
+
+
+def listar_usuarios(conn, escola_id):
+    return conn.execute(
+        """SELECT u.*, e.nome escola_nome FROM usuarios u LEFT JOIN escolas e ON e.id=u.escola_id
+           WHERE u.escola_id=? OR u.escola_id IS NULL ORDER BY CASE WHEN u.escola_id IS NULL THEN 1 ELSE 0 END, u.nome""",
+        (escola_id,)).fetchall()
+
+
+def auditar(conn, escola_id, usuario_id, acao, detalhe=""):
+    try:
+        conn.execute("INSERT INTO auditoria (escola_id, usuario_id, acao, detalhe) VALUES (?,?,?,?)",
+                     (escola_id, usuario_id, acao, (detalhe or "")[:300]))
+        conn.commit()
+    except Exception:
+        pass  # auditoria nunca pode travar o lancamento
+
+
+def listar_auditoria(conn, escola_id, limite=100):
+    return conn.execute(
+        """SELECT a.*, u.nome usuario_nome, u.papel FROM auditoria a
+           LEFT JOIN usuarios u ON u.id=a.usuario_id WHERE a.escola_id=?
+           ORDER BY a.id DESC LIMIT ?""", (escola_id, limite)).fetchall()
+
+
 def _seed_extras(conn):
     """Dados ficticios de demonstracao, criados uma vez (tabelas vazias).
 
@@ -258,6 +401,12 @@ def _seed_extras(conn):
     """
     _nomes_ficticios(conn)
     _garantir_coordenadores(conn)
+    garantir_anos(conn)
+    # Virada de ano (demo): turmas/alunos promovidos para o ano ativo, sem notas/faltas.
+    for esc in conn.execute("SELECT id FROM escolas").fetchall():
+        cfg = ano_ativo(conn, esc["id"])
+        if cfg:
+            virada_ano(conn, esc["id"], cfg["ano"])
     hoje = date.today()
     # --- aulas (conteudo ministrado) ficticias recentes, 3 por turma ---
     if conn.execute("SELECT COUNT(*) FROM aulas").fetchone()[0] == 0:
@@ -266,7 +415,7 @@ def _seed_extras(conn):
             ("Língua Portuguesa", "Leitura compartilhada e escrita de palavras do cotidiano da turma."),
             ("Ciências", "Observação de seres vivos no pátio e registro com desenho e legenda."),
         ]
-        for t in conn.execute("SELECT * FROM turmas ORDER BY id").fetchall():
+        for t in conn.execute("SELECT * FROM turmas WHERE ano=2026 ORDER BY id").fetchall():
             for i, dia in enumerate(_dias_letivos_passados(3)):
                 disc, cont = conteudos[i % len(conteudos)]
                 conn.execute(
@@ -280,7 +429,9 @@ def _seed_extras(conn):
     ]
     for esc in conn.execute("SELECT id FROM escolas").fetchall():
         if conn.execute("SELECT COUNT(*) FROM avaliacoes WHERE escola_id=?", (esc["id"],)).fetchone()[0] < 3:
-            t = conn.execute("SELECT id FROM turmas WHERE escola_id=? ORDER BY id LIMIT 1", (esc["id"],)).fetchone()
+            cfg = ano_ativo(conn, esc["id"])
+            t = conn.execute("SELECT id FROM turmas WHERE escola_id=? AND ano=? ORDER BY id LIMIT 1",
+                             (esc["id"], cfg["ano"] if cfg else 2026)).fetchone()
             if t:
                 for titulo, tipo, disc, dias in futuras:
                     conn.execute(
@@ -311,7 +462,7 @@ def _seed_extras(conn):
              "Pranchetas, lápis de cor e lupas.",
              "Desenho com legenda e participação na roda.", "Imagens grandes e mediação em duplas.", 3, "Rascunho"),
         ]
-        for t in conn.execute("SELECT * FROM turmas ORDER BY id").fetchall():
+        for t in conn.execute("SELECT * FROM turmas WHERE ano=2026 ORDER BY id").fetchall():
             for i, ex in enumerate(exemplos):
                 disc, unid, obj, hab, objetivo, conteudo, metodo, rec, aval, adapt, desloc, status = ex
                 if i > 0 and t["serie"] and "1º" not in t["serie"]:
@@ -322,9 +473,33 @@ def _seed_extras(conn):
                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (t["escola_id"], t["id"], t["professor_id"], disc, (hoje + timedelta(days=desloc)).isoformat(),
                      unid, obj, hab, objetivo, conteudo, metodo, rec, aval, adapt, status))
-    # --- frequencia ficticia dos ultimos dias letivos ---
+    # --- planos de exemplo do ano ativo (2027): fila realista p/ coordenacao corrigir ---
+    for esc in conn.execute("SELECT id FROM escolas").fetchall():
+        cfg = ano_ativo(conn, esc["id"])
+        if not cfg:
+            continue
+        ini = date.fromisoformat(cfg["inicio"]) if cfg["inicio"] else date(cfg["ano"], 2, 3)
+        for t in conn.execute("SELECT * FROM turmas WHERE escola_id=? AND ano=? ORDER BY id", (esc["id"], cfg["ano"])).fetchall():
+            if conn.execute("SELECT COUNT(*) FROM planos_aula WHERE turma_id=?", (t["id"],)).fetchone()[0]:
+                continue
+            for disc, obj, hab, status, desloc in [
+                    ("Matemática", "Contagem de coleções de objetos até 30 unidades",
+                     "EF01MA02 — Contar de maneira exata ou aproximada, utilizando diferentes estratégias.", "Pendente", 6),
+                    ("Língua Portuguesa", "Escrita do próprio nome e de palavras do cotidiano",
+                     "EF01LP02 — Escrever, espontaneamente ou ditando, palavras e frases de forma alfabética.", "Rascunho", 13)]:
+                conn.execute(
+                    """INSERT INTO planos_aula (escola_id, turma_id, professor_id, disciplina, data_aula, unidade_tematica,
+                       objeto_conhecimento, habilidade_bncc, objetivo, conteudo, metodologia, recursos, atividade_avaliativa, adaptacoes, status)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (esc["id"], t["id"], t["professor_id"], disc, (ini + timedelta(days=desloc)).isoformat(),
+                     "Números" if disc == "Matemática" else "Práticas de linguagem", obj, hab,
+                     "Desenvolver a habilidade com atividades práticas e registro no caderno.",
+                     obj, "Início com roda de conversa; desenvolvimento em duplas; fechamento com registro coletivo.",
+                     "Quadro, caderno e material concreto.", "Observação e ficha de acompanhamento.", "Apoio visual e mediação em duplas.", status))
+    # --- frequencia ficticia dos ultimos dias letivos (ano arquivado) ---
     if conn.execute("SELECT COUNT(*) FROM diario_lancamentos").fetchone()[0] == 0:
-        for aluno in conn.execute("SELECT * FROM alunos").fetchall():
+        for aluno in conn.execute(
+                "SELECT a.* FROM alunos a JOIN turmas t ON t.id=a.turma_id WHERE t.ano=2026").fetchall():
             for dia in _dias_letivos_passados(10):
                 h = int(hashlib.md5(f"{aluno['id']}-{dia}".encode()).hexdigest(), 16)
                 faltou = (h % 10 == 0)
@@ -422,8 +597,10 @@ def init_db():
 # ------------------------- consultas (sempre com escola_id) -------------------------
 def escolas(conn):
     return conn.execute(
-        """SELECT e.*, (SELECT COUNT(*) FROM turmas t WHERE t.escola_id=e.id) turmas,
-                  (SELECT COUNT(*) FROM alunos a WHERE a.escola_id=e.id) alunos,
+        """SELECT e.*, (SELECT COUNT(*) FROM turmas t WHERE t.escola_id=e.id
+                          AND t.ano=COALESCE((SELECT ano FROM anos_letivos al WHERE al.escola_id=e.id AND al.ativo=1), 2026)) turmas,
+                  (SELECT COUNT(*) FROM alunos a JOIN turmas t2 ON t2.id=a.turma_id WHERE a.escola_id=e.id
+                          AND t2.ano=COALESCE((SELECT ano FROM anos_letivos al2 WHERE al2.escola_id=e.id AND al2.ativo=1), 2026)) alunos,
                   (SELECT COUNT(*) FROM comunicados c WHERE c.escola_id=e.id) comunicados
            FROM escolas e ORDER BY CASE WHEN e.slug='escola-paroquial-padre-pio' THEN 0 ELSE 1 END, e.nome"""
     ).fetchall()
@@ -433,13 +610,20 @@ def escola_por_slug(conn, slug):
     return conn.execute("SELECT * FROM escolas WHERE slug=?", (slug,)).fetchone()
 
 
-def turmas_da_escola(conn, escola_id, professor_id=None):
+def turmas_da_escola(conn, escola_id, professor_id=None, ano=None):
+    """Turmas do ANO ATIVO da escola (anos arquivados ficam fora da rotina)."""
+    if ano is None:
+        cfg = ano_ativo(conn, escola_id)
+        ano = cfg["ano"] if cfg else None
+    sql = "SELECT * FROM turmas WHERE escola_id=?"
+    params = [escola_id]
+    if ano is not None:
+        sql += " AND ano=?"
+        params.append(ano)
     if professor_id:
-        return conn.execute(
-            "SELECT * FROM turmas WHERE escola_id=? AND professor_id=? ORDER BY nome",
-            (escola_id, professor_id),
-        ).fetchall()
-    return conn.execute("SELECT * FROM turmas WHERE escola_id=? ORDER BY nome", (escola_id,)).fetchall()
+        sql += " AND professor_id=?"
+        params.append(professor_id)
+    return conn.execute(sql + " ORDER BY nome", params).fetchall()
 
 
 def turma(conn, escola_id, turma_id):
@@ -555,6 +739,10 @@ def avaliacoes_detalhadas(conn, escola_id, professor_id=None):
              FROM avaliacoes a LEFT JOIN turmas t ON t.id=a.turma_id
              WHERE a.escola_id=?"""
     params = [escola_id]
+    cfg = ano_ativo(conn, escola_id)
+    if cfg:
+        sql += " AND (t.ano=? OR a.turma_id IS NULL)"
+        params.append(cfg["ano"])
     if professor_id:
         sql += " AND t.professor_id=?"
         params.append(professor_id)
@@ -702,6 +890,10 @@ def listar_planos(conn, escola_id, professor_id=None, turma_id=None, status=None
              JOIN turmas t ON t.id=p.turma_id LEFT JOIN usuarios u ON u.id=p.professor_id
              WHERE p.escola_id=?"""
     params = [escola_id]
+    cfg = ano_ativo(conn, escola_id)
+    if cfg:
+        sql += " AND t.ano=?"
+        params.append(cfg["ano"])
     if professor_id:
         sql += " AND t.professor_id=?"
         params.append(professor_id)
@@ -790,6 +982,10 @@ def listar_aulas(conn, escola_id, professor_id=None, turma_id=None, limite=30):
              JOIN turmas t ON t.id=a.turma_id LEFT JOIN usuarios u ON u.id=a.professor_id
              WHERE a.escola_id=?"""
     params = [escola_id]
+    cfg = ano_ativo(conn, escola_id)
+    if cfg:
+        sql += " AND t.ano=?"
+        params.append(cfg["ano"])
     if professor_id:
         sql += " AND t.professor_id=?"
         params.append(professor_id)
@@ -812,6 +1008,8 @@ def importar_alunos_csv(conn, escola_id, texto):
         return {"inseridos": 0, "ignorados": 0, "turmas_criadas": 0}
     sep = ";" if ";" in linhas[0] else ","
     leitor = csv.DictReader(io.StringIO("\n".join(linhas)), delimiter=sep)
+    cfg = ano_ativo(conn, escola_id)
+    ano_import = cfg["ano"] if cfg else 2026
     inseridos = ignorados = turmas_criadas = 0
     for linha in leitor:
         nome = (linha.get("nome") or "").strip()
@@ -820,16 +1018,17 @@ def importar_alunos_csv(conn, escola_id, texto):
         if not nome:
             ignorados += 1
             continue
-        t = conn.execute("SELECT id FROM turmas WHERE escola_id=? AND nome=?", (escola_id, turma_nome)).fetchone()
+        t = conn.execute("SELECT id FROM turmas WHERE escola_id=? AND nome=? AND ano=?",
+                         (escola_id, turma_nome, ano_import)).fetchone()
         if not t:
             turma_id = conn.execute(
-                "INSERT INTO turmas (escola_id, nome) VALUES (?,?)", (escola_id, turma_nome)
+                "INSERT INTO turmas (escola_id, nome, ano) VALUES (?,?,?)", (escola_id, turma_nome, ano_import)
             ).lastrowid
             turmas_criadas += 1
         else:
             turma_id = t["id"]
         if matricula and conn.execute(
-            "SELECT 1 FROM alunos WHERE escola_id=? AND matricula=?", (escola_id, matricula)
+            "SELECT 1 FROM alunos WHERE escola_id=? AND turma_id=? AND matricula=?", (escola_id, turma_id, matricula)
         ).fetchone():
             ignorados += 1
             continue

@@ -331,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(paginas.pagina_calendario(
                     ctx, db.avaliacoes_detalhadas(conn, eid, pid),
                     db.listar_planos(conn, eid, pid, desde=hoje, limite=8), db.comunicados(conn, eid),
-                    db.listar_aulas(conn, eid, pid, limite=8)))
+                    db.listar_aulas(conn, eid, pid, limite=8), db.ano_ativo(conn, eid)))
 
             if rota == "planejamento":
                 turmas = db.turmas_da_escola(conn, eid, pid)
@@ -363,6 +363,21 @@ class Handler(BaseHTTPRequestHandler):
 
             if rota == "importar":
                 return self._enviar(paginas.pagina_importar(ctx))
+
+            if rota == "ano-letivo":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão configuram o ano letivo.", status=403)
+                return self._enviar(paginas.pagina_ano_letivo(ctx, db.listar_anos(conn, eid), query.get("msg", "")))
+
+            if rota == "usuarios":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão gerenciam usuários.", status=403)
+                return self._enviar(paginas.pagina_usuarios(ctx, db.listar_usuarios(conn, eid), query.get("msg", ""), query.get("erro", "")))
+
+            if rota == "auditoria":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão veem a auditoria.", status=403)
+                return self._enviar(paginas.pagina_auditoria(ctx, db.listar_auditoria(conn, eid)))
 
             if rota == "perfil":
                 return self._enviar(paginas.pagina_perfil(ctx))
@@ -434,6 +449,9 @@ class Handler(BaseHTTPRequestHandler):
                     if not trow_aula or trow_aula["professor_id"] != sessao["uid"]:
                         return self._redirect(f"{prefixo}/diario?msg=" + urllib.parse.quote("Turma inválida para este professor."))
                 aula_id = db.registrar_aula(conn, eid, sessao["uid"], form)
+                if aula_id:
+                    db.auditar(conn, eid, sessao["uid"], "aula registrada",
+                               f"{form.get('disciplina','')} {form.get('data','')}: {(form.get('conteudo','') or '')[:80]}")
                 turma_id = int(form.get("turma_id") or 0)
                 data_aula = form.get("data") or date.today().isoformat()
                 msg = "Aula registrada (conteúdo ministrado salvo)." if aula_id else "Turma inválida para registrar a aula."
@@ -445,6 +463,7 @@ class Handler(BaseHTTPRequestHandler):
                 trow_diario = db.turma(conn, eid, turma_id)
                 if trow_diario and (sessao["papel"] != "professor" or trow_diario["professor_id"] == sessao["uid"]):
                     db.salvar_diario(conn, eid, turma_id, data, form)
+                    db.auditar(conn, eid, sessao["uid"], "chamada salva", f"turma {turma_id} em {data}")
                 return self._redirect(f"{prefixo}/diario?turma_id={turma_id}&data={data}&msg=" + urllib.parse.quote("Diário salvo nesta escola."))
 
             if rota == "comunicados":
@@ -456,12 +475,14 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "notas/criar":
                 novo_id = db.criar_avaliacao(conn, eid, form)
                 if novo_id:
+                    db.auditar(conn, eid, sessao["uid"], "avaliação criada", form.get("titulo", ""))
                     return self._redirect(f"{prefixo}/notas?avaliacao_id={novo_id}&msg=" + urllib.parse.quote("Avaliação criada. Lance as notas abaixo."))
                 return self._redirect(f"{prefixo}/notas?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
 
             if rota == "notas/salvar":
                 avaliacao_id = int(form.get("avaliacao_id") or 0)
                 res = db.salvar_notas(conn, eid, avaliacao_id, form)
+                db.auditar(conn, eid, sessao["uid"], "notas lançadas", f"avaliação {avaliacao_id}: {res['salvas']} nota(s)")
                 msg = f"Notas salvas: {res['salvas']} lançada(s)" + (f", {res['ignoradas']} ignorada(s) (fora de 0–10)." if res["ignoradas"] else ".")
                 return self._redirect(f"{prefixo}/notas?avaliacao_id={avaliacao_id}&msg=" + urllib.parse.quote(msg))
 
@@ -469,6 +490,12 @@ class Handler(BaseHTTPRequestHandler):
                 if sessao["papel"] == "coordenador":
                     return self._enviar("A coordenação corrige planos com parecer; quem cria e edita é o professor.", status=403)
                 plano_existente = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0)) if form.get("plano_id") else None
+                cfg_ano = db.ano_ativo(conn, eid)
+                if cfg_ano:
+                    trow_form = db.turma(conn, eid, int(form.get("turma_id") or 0))
+                    if trow_form and trow_form["ano"] != cfg_ano["ano"]:
+                        return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote(
+                            "Turma de ano arquivado: planos de anos anteriores são só para consulta."))
                 if sessao["papel"] == "professor":
                     turma_plano = db.turma(conn, eid, int(form.get("turma_id") or 0))
                     if not turma_plano or turma_plano["professor_id"] != sessao["uid"]:
@@ -492,6 +519,8 @@ class Handler(BaseHTTPRequestHandler):
                             "Professor salva como Rascunho ou envia como Pendente; Validado/Devolvido é decisão da coordenação."))
                 plano_id = db.salvar_plano(conn, eid, sessao["uid"], form)
                 if plano_id:
+                    db.auditar(conn, eid, sessao["uid"], "plano salvo",
+                               f"plano {plano_id} ({form.get('disciplina','')}) como {form.get('status','Rascunho')}")
                     return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote("Plano de aula salvo."))
                 return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Escolha uma turma válida da sua escola."))
 
@@ -501,6 +530,9 @@ class Handler(BaseHTTPRequestHandler):
                 plano_id = int(form.get("plano_id") or 0)
                 ok_parecer = db.registrar_parecer(conn, eid, plano_id, form.get("status") or "Pendente",
                                                   form.get("parecer", ""), sessao["uid"])
+                if ok_parecer:
+                    db.auditar(conn, eid, sessao["uid"], "parecer da coordenação",
+                               f"plano {plano_id} -> {form.get('status')}")
                 msg = "Parecer registrado: plano atualizado pela coordenação." if ok_parecer else "Plano não encontrado nesta escola."
                 return self._redirect(f"{prefixo}/planejamento/{plano_id}?msg=" + urllib.parse.quote(msg))
 
@@ -519,8 +551,40 @@ class Handler(BaseHTTPRequestHandler):
                 db.excluir_plano(conn, eid, int(form.get("plano_id") or 0))
                 return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote("Plano excluído."))
 
+            if rota == "ano-letivo/salvar":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão configuram o ano letivo.", status=403)
+                ano_id = db.salvar_ano(conn, eid, form)
+                if ano_id:
+                    db.auditar(conn, eid, sessao["uid"], "ano letivo salvo",
+                               f"{form.get('ano')} ({form.get('inicio')} a {form.get('fim')})")
+                    return self._redirect(f"{prefixo}/ano-letivo?msg=" + urllib.parse.quote("Ano letivo salvo. Se for um ano novo, ative-o para virar o ano corrente."))
+                return self._redirect(f"{prefixo}/ano-letivo?msg=" + urllib.parse.quote("Confira ano, início e fim."))
+
+            if rota == "ano-letivo/ativar":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão configuram o ano letivo.", status=403)
+                ok = db.ativar_ano(conn, eid, int(form.get("ano_id") or 0))
+                if ok:
+                    db.auditar(conn, eid, sessao["uid"], "ano letivo ativado", f"ano_id {form.get('ano_id')}")
+                return self._redirect(f"{prefixo}/ano-letivo?msg=" + urllib.parse.quote("Ano letivo ativado: ele passa a ser o ano corrente da escola." if ok else "Ano não encontrado."))
+
+            if rota == "usuarios/criar":
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão gerenciam usuários.", status=403)
+                papel_novo = form.get("papel") or "professor"
+                if papel_novo == "gestor" and sessao["papel"] != "gestor":
+                    return self._redirect(f"{prefixo}/usuarios?erro=" + urllib.parse.quote("Só a gestão da rede cria outro gestor."))
+                uid, erro = db.criar_usuario(conn, eid, form.get("nome", ""), form.get("cpf", ""), form.get("senha", ""), papel_novo)
+                if uid:
+                    db.auditar(conn, eid, sessao["uid"], "usuário criado", f"{form.get('nome','')} ({papel_novo})")
+                    return self._redirect(f"{prefixo}/usuarios?msg=" + urllib.parse.quote("Usuário criado. Ele já entra com CPF + senha definidos."))
+                return self._redirect(f"{prefixo}/usuarios?erro=" + urllib.parse.quote(erro or "Não foi possível criar."))
+
             if rota == "importar":
                 res = db.importar_alunos_csv(conn, eid, form.get("csv", ""))
+                db.auditar(conn, eid, sessao["uid"], "importação CSV",
+                           f"{res['inseridos']} aluno(s), {res['turmas_criadas']} turma(s) criada(s)")
                 # Mostra o resultado na propria pagina: regrava via query simples nao comporta dict,
                 # entao renderiza direto.
                 escola = conn.execute("SELECT * FROM escolas WHERE id=?", (eid,)).fetchone()

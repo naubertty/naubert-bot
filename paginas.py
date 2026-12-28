@@ -140,7 +140,9 @@ NAV_GESTAO = [
 ]
 NAV_REDE = [
     ("escolas", "Escolas conectadas", "🏫"), ("importar", "Importar do EduGestão", "⤒"),
+    ("usuarios", "Usuários e acessos", "🔐"), ("ano-letivo", "Ano Letivo", "🗓"), ("auditoria", "Auditoria", "🧾"),
 ]
+ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria"}
 NAV = NAV_PRINCIPAL + NAV_GESTAO + NAV_REDE
 
 LOGIN_DEMO = [
@@ -203,10 +205,11 @@ def layout(titulo, ctx, conteudo, ativo="dashboard"):
     p = ctx["prefixo"]
     u = ctx["usuario"]
     ini = "".join(x[0] for x in u["nome"].split()[:2]).upper()
+    nav_rede = NAV_REDE if u["papel"] in ("coordenador", "gestor") else [i for i in NAV_REDE if i[0] not in ITENS_GESTAO]
     links = (
         _links_nav(p, NAV_PRINCIPAL, ativo)
         + '<div class="nav-grupo">Notas e desempenho</div>' + _links_nav(p, NAV_GESTAO, ativo)
-        + '<div class="nav-grupo">Rede municipal</div>' + _links_nav(p, NAV_REDE, ativo)
+        + '<div class="nav-grupo">Rede municipal</div>' + _links_nav(p, nav_rede, ativo)
     )
     return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -343,12 +346,20 @@ def pagina_preencher(ctx, itens, planos):
     cards = ""
     for it in itens:
         t = it["turma"]
+        previstas, dadas = it['planos_total'], it['aulas_registradas']
+        pct = round(100 * dadas / previstas) if previstas else None
+        if previstas and dadas >= previstas:
+            status_diario = '<span class="tag">Diário em dia</span>'
+        elif dadas:
+            status_diario = '<span class="tag tag-amarela">Diário em digitação</span>'
+        else:
+            status_diario = '<span class="tag tag-cinza">Sem registros</span>'
         cards += f"""<div class="caixa"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div><h2>{e(t['nome'])}</h2><p class="sub">{e(t['serie'])} · {e(t['turno'])} · {it['alunos']} alunos</p></div>
-          <span class="tag">Média da turma: {fmt(it['media'])}</span></div>
+          <span style="display:flex;gap:8px;align-items:flex-start">{status_diario}<span class="tag">Média da turma: {fmt(it['media'])}</span></span></div>
           <table><tr><th>Etapa do preenchimento</th><th>Situação nesta turma</th><th></th></tr>
           <tr><td>1 · Planejamento (BNCC)</td><td>{it['planos_total']} plano(s) · {it['planos_validados']} validado(s) · {it['planos_pendentes']} aguardando correção · {it['planos_devolvidos']} devolvido(s)</td><td><a href="{p}/planejamento?turma_id={t['id']}">Abrir</a></td></tr>
-          <tr><td>2 · Aulas e frequência</td><td>{it['aulas_registradas']} aula(s) com conteúdo registrado</td><td><a href="{p}/diario?turma_id={t['id']}">Registrar</a></td></tr>
+          <tr><td>2 · Aulas e frequência</td><td>{dadas} aula(s) dada(s) de {previstas} prevista(s) no planejamento{f' · {pct}% cumprido' if pct is not None else ''}</td><td><a href="{p}/diario?turma_id={t['id']}">Registrar</a></td></tr>
           <tr><td>3 · Avaliações e notas</td><td>{it['avaliacoes']} avaliação(ões) · {it['notas_pendentes']} nota(s) pendente(s)</td><td><a href="{p}/avaliacoes?turma_id={t['id']}">Lançar</a></td></tr>
           <tr><td>4 · Boletim (conferência)</td><td>Médias, faltas e frequência calculados dos lançamentos</td><td><a href="{p}/boletim?turma_id={t['id']}">Conferir</a></td></tr></table></div>"""
     fila = ""
@@ -874,70 +885,118 @@ def pagina_comunicados(ctx, lista, msg="", busca=""):
     return layout("Comunicados", ctx, conteudo, "comunicados")
 
 
-def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, aulas_lista=None):
+def _pascoa(ano):
+    """Domingo de Pascoa (computus gregoriano) p/ feriados moveis."""
+    a, b, c = ano % 19, ano // 100, ano % 100
+    d, e2 = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e2 + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes = (h + l - 7 * m + 114) // 31
+    dia = ((h + l - 7 * m + 114) % 31) + 1
+    from datetime import date as _d
+    return _d(ano, mes, dia)
+
+
+def pagina_calendario(ctx, avaliacoes_lista, planos_lista, comunicados_lista, aulas_lista=None, ano_cfg=None):
+    from datetime import timedelta as _td
     meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
              "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
-    dias_badge = {1: 0, 2: 12, 3: 23, 4: 19}
-    classes = {}
-    def marca(mes, dias, classe):
-        for d in dias:
-            classes[(mes, d)] = classe
-    marca(1, range(1, 32), "ferias")
-    marca(2, range(2, 7), "formacao"); marca(2, [9], "especial"); marca(2, range(16, 19), "feriado"); marca(2, [28], "evento")
-    marca(3, [7, 21, 28], "evento"); marca(3, range(23, 28), "evento")
-    marca(4, [2, 3, 21], "feriado"); marca(4, [18, 23, 24, 25], "evento")
-    marca(7, [10], "evento"); marca(8, [3], "especial"); marca(9, [19], "evento")
-    marca(10, [2, 5], "evento"); marca(11, [20], "feriado"); marca(12, [18], "especial")
-    textos = {
-        1: "01 a 31 — Férias docente <small>(Férias Docente)</small>",
-        2: "02 a 06 — Jornada Pedagógica / Planejamento 2026<br>09 — Início do 1º período letivo<br>16 a 18 — Carnaval e Quarta-feira de Cinzas<br>28 — Reunião de pais",
-        3: "07 — Sábado letivo<br>21 — Planejamento coletivo<br>23 a 27 — Avaliação diagnóstica<br>28 — Reunião de pais",
-        4: "02 e 03 — Quinta e Sexta-feira da Paixão<br>18 — Planejamento coletivo<br>21 — Tiradentes<br>23 — Encerramento do 1º período<br>24 — Início do 2º período",
-        5: "16 — Planejamento coletivo<br>30 — Conselho de classe",
-        6: "13 — Evento escolar<br>27 — Conselho de classe",
-        7: "10 — Encerramento do 2º período<br>13 a 31 — Recesso escolar",
-        8: "03 — Início do 3º período e acolhida dos estudantes",
-        9: "19 — Planejamento coletivo<br>26 — Reunião de pais",
-        10: "02 — Encerramento do 3º período<br>05 — Início do 4º período",
-        11: "20 — Dia da Consciência Negra",
-        12: "18 — Encerramento do ano letivo",
-    }
+    if ano_cfg:
+        ano = ano_cfg["ano"]
+        try:
+            inicio = _date.fromisoformat(ano_cfg["inicio"])
+            fim = _date.fromisoformat(ano_cfg["fim"])
+        except Exception:
+            inicio, fim = _date(ano, 2, 3), _date(ano, 12, 17)
+    else:
+        ano, inicio, fim = 2026, _date(2026, 2, 9), _date(2026, 12, 18)
+    pascoa = _pascoa(ano)
+    feriados = {}
+    for (m, d, nome) in [(1, 1, "Confraternização Universal"), (4, 21, "Tiradentes"), (5, 1, "Dia do Trabalho"),
+                         (9, 7, "Independência"), (10, 12, "Nossa Senhora Aparecida"), (11, 2, "Finados"),
+                         (11, 15, "Proclamação da República"), (11, 20, "Dia da Consciência Negra"), (12, 25, "Natal")]:
+        feriados[_date(ano, m, d)] = nome
+    feriados[pascoa - _td(days=47)] = "Carnaval"
+    feriados[pascoa - _td(days=2)] = "Sexta-feira da Paixão"
+    feriados[pascoa + _td(days=60)] = "Corpus Christi"
+    recesso_ini, recesso_fim = _date(ano, 7, 13), _date(ano, 7, 31)
+
+    def eh_letivo(d):
+        return inicio <= d <= fim and d.weekday() < 5 and d not in feriados and not (recesso_ini <= d <= recesso_fim)
+
+    classes, textos = {}, {}
+    d = inicio
+    total_letivos = 0
+    letivos_mes = {m: 0 for m in range(1, 13)}
+    while d <= fim:
+        if eh_letivo(d):
+            total_letivos += 1
+            letivos_mes[d.month] += 1
+        d += _td(days=1)
+    for dt, nome in sorted(feriados.items()):
+        if inicio <= dt <= fim:
+            classes[(dt.month, dt.day)] = "feriado"
+            textos.setdefault(dt.month, []).append(f"{dt.day:02d} — {nome}")
+    d = recesso_ini
+    while d <= recesso_fim:
+        classes[(d.month, d.day)] = "ferias"
+        d += _td(days=1)
+    textos.setdefault(recesso_ini.month, []).append("13 a 31 — Recesso escolar")
+    classes[(inicio.month, inicio.day)] = "especial"
+    textos.setdefault(inicio.month, []).append(f"{inicio.day:02d} — Início do ano letivo")
+    classes[(fim.month, fim.day)] = "especial"
+    textos.setdefault(fim.month, []).append(f"{fim.day:02d} — Encerramento do ano letivo")
+
     cards_mes = ""
     cal = _calendario.Calendar(firstweekday=6)
     for mes in range(1, 13):
         semanas = ""
-        for semana in cal.monthdayscalendar(2026, mes):
+        for semana in cal.monthdayscalendar(ano, mes):
             celulas = ""
             for dia in semana:
                 cls = classes.get((mes, dia), "") if dia else ""
                 celulas += f"<td class='{cls}'>{dia or ''}</td>"
             semanas += f"<tr>{celulas}</tr>"
-        badge = f"DIAS LETIVOS: {dias_badge[mes]}" if mes in dias_badge else "ANO LETIVO 2026"
+        badge = f"DIAS LETIVOS: {letivos_mes[mes]}" if letivos_mes[mes] else f"ANO LETIVO {ano}"
+        eventos_mes = "<br>".join(textos.get(mes, [])) or "Sem eventos marcados."
         cards_mes += f"""<div class="mes-card"><div class="mes-head"><span>{meses[mes-1]}</span><span>{badge}</span></div>
         <div class="mes-corpo"><table class="cal-table"><tr><th>D</th><th>S</th><th>T</th><th>Q</th><th>Q</th><th>S</th><th>S</th></tr>{semanas}</table>
-        <div class="mes-eventos">{textos.get(mes, '')}</div></div></div>"""
-    periodos = "".join(
-        f"<tr><td><b>{nome}</b></td><td>{periodo}</td><td style='text-align:right'><b>{dias} DIAS</b></td></tr>"
-        for nome, periodo, dias in [
-            ("1º Período", "09/02/2026 a 23/04/2026", 49), ("2º Período", "24/04/2026 a 10/07/2026", 55),
-            ("3º Período", "03/08/2026 a 02/10/2026", 45), ("4º Período", "05/10/2026 a 18/12/2026", 51)])
+        <div class="mes-eventos">{eventos_mes}</div></div></div>"""
+    # 4 periodos: divide o intervalo letivo em 4 faixas e conta os dias letivos de cada uma
+    span = (fim - inicio).days
+    cortes = [inicio + _td(days=round(span * i / 4)) for i in range(5)]
+    periodos = ""
+    for i in range(4):
+        pi, pf = cortes[i], (cortes[i + 1] - _td(days=1) if i < 3 else fim)
+        n, d = 0, pi
+        while d <= pf:
+            n += 1 if eh_letivo(d) else 0
+            d += _td(days=1)
+        periodos += (f"<tr><td><b>{i+1}º Período</b></td><td>{pi.strftime('%d/%m/%Y')} a {pf.strftime('%d/%m/%Y')}</td>"
+                     f"<td style='text-align:right'><b>{n} DIAS</b></td></tr>")
+    n_feriados = sum(1 for dt in feriados if inicio <= dt <= fim)
     proximos = "".join(f"<li><b>{e(a['titulo'])}</b> — {e(a['disciplina'])} · {e(a['data'] or 'a definir')}</li>" for a in avaliacoes_lista if a["data"]) or "<li>Nenhuma avaliação cadastrada.</li>"
     planos = "".join(f"<li><b>{e(pl['disciplina'])}</b> — {e(pl['turma_nome'])} · {e(pl['data_aula'])}</li>" for pl in planos_lista) or "<li>Nenhum plano próximo.</li>"
     aulas = "".join(
         f"<li><b>{e(a['data'])}</b> — {e(a['disciplina'])} · {e(a['turma_nome'])}<br><small style='color:#7b8aa0'>{e(a['conteudo'])}</small></li>"
         for a in (aulas_lista or [])) or "<li>Nenhuma aula registrada ainda. Registre no Diário de Classe.</li>"
+    meta_txt = "✓ Atingida" if total_letivos >= 200 else f"{total_letivos} de 200"
     conteudo = f"""
-    <div style="margin-bottom:18px"><h2 style="font-size:24px;color:#102a4c">📅 Calendário Escolar 2026</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">09/02/2026 — 18/12/2026 · calendário fictício de demonstração no padrão da referência</p></div>
+    <div style="margin-bottom:18px"><h2 style="font-size:24px;color:#102a4c">📅 Calendário Escolar {ano}</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">{inicio.strftime('%d/%m/%Y')} — {fim.strftime('%d/%m/%Y')} · ano letivo ativo desta escola (coordenação ajusta em Ano Letivo)</p></div>
     <div class="cal-resumo">
-      <div class="card-stat"><div class="stat-topo"><div><small>Dias Letivos</small><div class="num">200</div><span>Meta: 200 dias (LDB)</span></div><span class="icone-azul">📅</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Meta LDB</small><div class="num" style="font-size:20px;padding-top:7px">✓ Atingida</div><span>200 dias / 800h cumpridos</span></div><span class="icone-azul">✅</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Feriados</small><div class="num">18</div><span>dias não letivos</span></div><span class="icone-azul">⚠</span></div></div>
-      <div class="card-stat"><div class="stat-topo"><div><small>Total de Eventos</small><div class="num">56</div><span>registrados no calendário</span></div><span class="icone-azul">🗓</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Dias Letivos</small><div class="num">{total_letivos}</div><span>dias úteis no período, sem feriados/recesso</span></div><span class="icone-azul">📅</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Meta LDB</small><div class="num" style="font-size:20px;padding-top:7px">{meta_txt}</div><span>mínimo de 200 dias / 800h</span></div><span class="icone-azul">✅</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Feriados</small><div class="num">{n_feriados}</div><span>no período letivo (nacionais)</span></div><span class="icone-azul">⚠</span></div></div>
+      <div class="card-stat"><div class="stat-topo"><div><small>Recesso</small><div class="num" style="font-size:20px;padding-top:7px">13–31 jul</div><span>recesso escolar de meio de ano</span></div><span class="icone-azul">🗓</span></div></div>
     </div>
-    <p style="font-size:12px;color:#7b8aa0;margin-bottom:16px">● Dia letivo &nbsp; ● Feriado &nbsp; ● Recesso &nbsp; ● Planejamento &nbsp; ● Reunião &nbsp; ● Avaliação &nbsp; ● Evento escolar &nbsp; ● Formação &nbsp; ● Início/Fim de período</p>
+    <p style="font-size:12px;color:#7b8aa0;margin-bottom:16px">● Dia letivo &nbsp; ● Feriado &nbsp; ● Recesso &nbsp; ● Início/Fim de período</p>
     <div class="cal-grid">{cards_mes}</div>
-    <div class="caixa" style="margin-top:18px"><h2>PERÍODOS LETIVOS</h2><p class="sub">Distribuição fictícia dos 200 dias letivos de 2026</p>
-      <table>{periodos}<tr><td><b>TOTAL</b></td><td></td><td style="text-align:right;color:#0876ce"><b>200 DIAS</b></td></tr></table></div>
+    <div class="caixa" style="margin-top:18px"><h2>PERÍODOS LETIVOS</h2><p class="sub">Divisão do ano em 4 períodos, com os dias letivos contados do calendário acima</p>
+      <table>{periodos}<tr><td><b>TOTAL</b></td><td></td><td style="text-align:right;color:#0876ce"><b>{total_letivos} DIAS</b></td></tr></table></div>
     <div class="grid2">
       <div class="caixa"><h2>Próximas avaliações desta escola</h2><ul class="mini-lista">{proximos}</ul></div>
       <div class="caixa"><h2>Planos de aula próximos</h2><ul class="mini-lista">{planos}</ul></div>
@@ -1007,7 +1066,7 @@ def pagina_escolas(ctx, lista, msg=""):
 def pagina_importar(ctx, resultado=None):
     res = f"<div class='ok'>Importação concluída: {resultado['inseridos']} alunos inseridos, {resultado['ignorados']} ignorados, {resultado['turmas_criadas']} turma(s) criada(s) — tudo dentro desta escola.</div>" if resultado else ""
     conteudo = f"""<div class="caixa"><h2>Importar alunos (ponte com o EduGestão)</h2>
-    <p class="sub">Sem API oficial do EduGestão, o caminho hoje é: exporte a relação de alunos lá (CSV/planilha da SEMED), ajuste para as colunas <b>nome;matricula;turma</b> e cole aqui. Cai direto na sua escola, sem misturar com a outra.</p>
+    <p class="sub">Sem API oficial do EduGestão, o caminho hoje é: exporte a relação de alunos lá (CSV/planilha da SEMED), ajuste para as colunas <b>nome;matricula;turma</b> e cole aqui. Cai direto na sua escola, <b>nas turmas do ano letivo ativo</b>, sem misturar com a outra escola nem com anos arquivados.</p>
     {res}
     <form method="post" action="{ctx['prefixo']}/importar"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
     <label>Arquivo CSV exportado (escolhe e cola o conteúdo)</label>
@@ -1015,6 +1074,68 @@ def pagina_importar(ctx, resultado=None):
     <label>Conteúdo CSV</label><textarea id="csv" name="csv" rows="8" required placeholder="nome;matricula;turma&#10;Maria Silva;2026001;1º ANO A MATUTINO"></textarea>
     <p style="margin-top:14px"><button type="submit">Importar para esta escola</button></p></form></div>"""
     return layout("Importar do EduGestão", ctx, conteudo, "importar")
+
+
+def pagina_ano_letivo(ctx, anos, msg=""):
+    p = ctx["prefixo"]
+    linhas = ""
+    for a in anos:
+        ativo = '<span class="tag">Ano ativo</span>' if a["ativo"] else '<span class="tag tag-cinza">Arquivado</span>'
+        botao = "" if a["ativo"] else (f"<form method='post' action='{p}/ano-letivo/ativar' style='display:inline'>"
+                                       f"<input type='hidden' name='csrf' value=\"{e(ctx['csrf'])}\">"
+                                       f"<input type='hidden' name='ano_id' value=\"{a['id']}\">"
+                                       f"<button type='submit' class='btn-sec' style='padding:6px 12px;font-size:12px'>Ativar</button></form>")
+        linhas += (f"<tr><td><b>{a['ano']}</b></td><td>{e(a['inicio'] or '—')}</td><td>{e(a['fim'] or '—')}</td>"
+                   f"<td>{a['turmas']} turma(s)</td><td>{ativo}</td><td>{botao}</td></tr>")
+    conteudo = f"""
+    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
+    <div class="caixa"><h2>Ano Letivo</h2><p class="sub">O ano ativo define turmas, calendário e importações desta escola. Anos arquivados saem da rotina, mas os dados ficam guardados. Ao criar um ano novo, você pode <b>clonar turmas e alunos</b> do ano anterior (virada de ano/promoção) — notas e faltas não são copiadas.</p>
+    <table><tr><th>Ano</th><th>Início</th><th>Fim</th><th>Turmas</th><th>Situação</th><th></th></tr>{linhas or '<tr><td colspan="6">Nenhum ano configurado.</td></tr>'}</table></div>
+    <div class="caixa"><h2>Criar / ajustar ano</h2><p class="sub">Informe o ano e o período de aulas (a contagem de dias letivos do calendário sai dessas datas, já descontando feriados nacionais e o recesso de julho).</p>
+    <form method="post" action="{p}/ano-letivo/salvar"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+    <div class="form-grid">
+      <div><label>Ano *</label><input type="number" name="ano" required min="2020" max="2100" placeholder="2028"></div>
+      <div><label>Início das aulas *</label><input type="date" name="inicio" required></div>
+      <div><label>Fim das aulas *</label><input type="date" name="fim" required></div>
+      <div><label>Virada de ano</label><select name="clonar"><option value="">Não clonar turmas</option><option value="1">Clonar turmas/alunos do ano anterior</option></select></div>
+    </div><p style="margin-top:14px"><button type="submit">Salvar ano letivo</button></p></form></div>"""
+    return layout("Ano Letivo", ctx, conteudo, "ano-letivo")
+
+
+def pagina_usuarios(ctx, usuarios_lista, msg="", erro=""):
+    p = ctx["prefixo"]
+    papel_nome = {"professor": "Professor", "coordenador": "Coordenador", "gestor": "Gestor da rede"}
+    linhas = ""
+    for u in usuarios_lista:
+        esc = e(u["escola_nome"] or "Rede (todas as escolas)")
+        linhas += (f"<tr><td><b>{e(u['nome'])}</b></td><td>{e(_cpf_fmt(u['cpf']))}</td>"
+                   f"<td><span class='tag'>{papel_nome.get(u['papel'], e(u['papel']))}</span></td><td>{esc}</td></tr>")
+    op_papel = '<option value="professor">Professor</option><option value="coordenador">Coordenador</option>'
+    if ctx["usuario"]["papel"] == "gestor":
+        op_papel += '<option value="gestor">Gestor da rede</option>'
+    conteudo = f"""
+    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}{"<div class='erro'>"+e(erro)+"</div>" if erro else ""}
+    <div class="caixa"><h2>Usuários e acessos</h2><p class="sub">Contas individuais da escola ativa — cada pessoa entra com CPF + senha próprios e só enxerga o que o papel permite (professor: suas turmas; coordenação: correção e acompanhamento; gestão: a rede). Os acessos rápidos de demonstração continuam existindo apenas para teste.</p>
+    <table><tr><th>Nome</th><th>CPF (login)</th><th>Papel</th><th>Escola</th></tr>{linhas or '<tr><td colspan="4">Nenhum usuário.</td></tr>'}</table></div>
+    <div class="caixa"><h2>Novo usuário</h2><p class="sub">Cadastre professores e coordenadores reais da escola. A senha inicial é definida aqui e a pessoa já consegue entrar.</p>
+    <form method="post" action="{p}/usuarios/criar"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+    <div class="form-grid">
+      <div><label>Nome completo *</label><input name="nome" required placeholder="Ex.: Joana Pereira"></div>
+      <div><label>CPF (só números) *</label><input name="cpf" required inputmode="numeric" maxlength="11" placeholder="00000000000"></div>
+      <div><label>Papel *</label><select name="papel">{op_papel}</select></div>
+      <div><label>Senha inicial *</label><input name="senha" required type="text" placeholder="mín. 6 caracteres"></div>
+    </div><p style="margin-top:14px"><button type="submit">Criar usuário</button></p></form></div>"""
+    return layout("Usuários e acessos", ctx, conteudo, "usuarios")
+
+
+def pagina_auditoria(ctx, registros):
+    linhas = ""
+    for r in registros:
+        linhas += (f"<tr><td>{e(r['criado_em'] or '')}</td><td><b>{e(r['usuario_nome'] or '—')}</b><br>"
+                   f"<small style='color:#7b8aa0'>{e(r['papel'] or '')}</small></td><td>{e(r['acao'])}</td><td>{e(r['detalhe'])}</td></tr>")
+    conteudo = f"""<div class="caixa"><h2>Auditoria</h2><p class="sub">Registro de quem fez o quê nesta escola (lançamentos, pareceres, criações e importações) — proteção para professores, coordenação e secretaria em caso de divergência.</p>
+    <table><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhe</th></tr>{linhas or '<tr><td colspan="4">Nenhum registro ainda. As próximas ações aparecem aqui.</td></tr>'}</table></div>"""
+    return layout("Auditoria", ctx, conteudo, "auditoria")
 
 
 def pagina_simples(ctx, titulo, ativo, corpo_html):
