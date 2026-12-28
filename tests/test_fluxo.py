@@ -220,15 +220,15 @@ class FluxoEscolar(unittest.TestCase):
             vals = sorted(r["nota"] for r in c.execute("SELECT nota FROM notas WHERE avaliacao_id=?", (av,)))
         self.assertEqual(vals, [4.0, 7.5, 9.0])
         plano = {"csrf": self.s.prof.csrf(), "turma_id": str(self.s.tid), "plano_id": "", "status": "Pendente",
-                 "disciplina": "Matemática", "data_aula": "2027-03-24"}
-        for campo in ["duracao", "unidade_tematica", "objeto_conhecimento", "habilidade_bncc", "objetivo",
-                      "conteudo", "metodologia", "recursos"]:
+                 "disciplina": "Matemática", "tipo_periodo": "Bimestral", "periodo": "1º Bimestre",
+                 "competencias": "2,4"}
+        for campo in ["unidade_tematica", "objeto_conhecimento", "metodologia", "recursos",
+                      "atividade_avaliativa", "referencia"]:
             plano[campo] = "preenchido"
         plano["objeto_conhecimento"] = "Equações do 2º grau"
-        plano["habilidade_bncc"] = "EF08MA09"
         self.s.prof.req("POST", "/planejamento/salvar", plano)
         with self.db() as c:
-            pl = c.execute("SELECT id, status FROM planos_aula WHERE turma_id=? AND data_aula='2027-03-24'",
+            pl = c.execute("SELECT id, status, competencias, nivel_ensino FROM planos_aula WHERE turma_id=? AND disciplina='Matemática' AND objeto_conhecimento='Equações do 2º grau'",
                            (self.s.tid,)).fetchone()
         self.assertEqual(pl["status"], "Pendente")
         self.s.plano_id = pl["id"]

@@ -5,7 +5,8 @@ import urllib.parse
 from datetime import date as _date
 
 import config
-from db import AULAS_MAX, DIAS_HORARIO
+from db import AULAS_MAX, DIAS_HORARIO, NIVEL_ENSINO_PADRAO
+import db
 from db import DISCIPLINAS as DISCIPLINAS_LISTA
 from tema import CSS_TEMA, ICONES, JS_TEMA
 
@@ -939,109 +940,208 @@ def pagina_avaliacoes(ctx, lista, pendentes_total, filtros=None, resumo=None, tu
     return layout("Avaliações", ctx, conteudo, "avaliacoes")
 
 
-_CAMPOS_FORM_PLANO = [
-    ("disciplina", "Disciplina / área", "select", ""),
-    ("duracao", "Duração", "input", "Ex.: 2 aulas de 50 min"),
-    ("data_aula", "Data da aula", "date", ""),
-    ("unidade_tematica", "Unidade temática (BNCC)", "input", "Ex.: Números · Vida e evolução"),
-    ("objeto_conhecimento", "Objeto de conhecimento", "input", "Ex.: Contagem de coleções até 30"),
-    ("habilidade_bncc", "Habilidade BNCC (código + descrição)", "input", "Ex.: EF01MA02 — Contar utilizando diferentes estratégias..."),
-    ("objetivo", "Objetivo da aula (observável)", "ta", "Ao fim da aula, o aluno será capaz de..."),
-    ("conteudo", "Conteúdo trabalhado", "ta", ""),
-    ("metodologia", "Metodologia (início · desenvolvimento · fechamento)", "ta", "Descreva a sequência da aula..."),
-    ("recursos", "Recursos didáticos", "ta", "Livro, materiais manipulativos, projetor..."),
-    ("atividade_avaliativa", "Atividade avaliativa / critérios", "ta", "Como vou verificar se aprendeu?"),
-    ("adaptacoes", "Adaptações / inclusão", "ta", "Apoios para alunos que precisarem..."),
-    ("referencia", "Referências", "ta", "Livro didático, BNCC, textos de apoio..."),
+COMPETENCIAS_BNCC = [
+    "Conhecimento", "Pensamento Científico, Crítico e Criativo", "Repertório Cultural", "Comunicação",
+    "Cultura Digital", "Trabalho e Projeto de Vida", "Argumentação", "Autoconhecimento e Autocuidado",
+    "Empatia e Cooperação", "Responsabilidade e Cidadania",
 ]
+TIPOS_PERIODO = ["Bimestral"]
+EXTENSOES_ANEXO = (".pdf", ".doc", ".docx", ".odt", ".png", ".jpg", ".jpeg")
+PILL_STATUS = {"Validado": ("pill-aprovado", "Aprovado"), "Pendente": ("pill-pendente", "Pendente"),
+               "Devolvido": ("pill-revisao", "Em revisão"), "Rascunho": ("pill-rascunho", "Rascunho")}
 
 
-def _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano=None):
-    def val(campo):
-        if plano is not None:
-            try:
-                return plano[campo] or ""
-            except Exception:
-                return ""
-        return "2 aulas de 50 min" if campo == "duracao" else ("Rascunho" if campo == "status" else "")
+def _valor_plano(plano, campo, padrao=""):
+    if plano is None:
+        return padrao
+    try:
+        return plano[campo] or padrao
+    except (KeyError, IndexError):
+        return padrao
 
-    op_turmas = "".join(f'<option value="{t["id"]}" {"selected" if plano is not None and t["id"]==plano["turma_id"] else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
-    status_opcoes = status_lista
-    if ctx["usuario"]["papel"] == "professor":
-        # Professor não se auto-valida: ele salva em Rascunho ou envia (Pendente).
-        status_opcoes = ["Rascunho", "Pendente"]
-        if plano is not None and val("status") == "Devolvido":
-            status_opcoes = ["Devolvido", "Rascunho", "Pendente"]
-    op_status = "".join(f'<option {"selected" if val("status")==s else ""}>{e(s)}</option>' for s in status_opcoes)
-    campos = f'<div><label>Turma *</label><select name="turma_id" required>{op_turmas}</select></div><div><label>Situação do plano</label><select name="status">{op_status}</select></div>'
-    for campo, rotulo, tipo, ph in _CAMPOS_FORM_PLANO:
-        if campo == "disciplina":
-            atual = val("disciplina")
-            opcoes = "".join(f'<option {"selected" if atual==d else ""}>{e(d)}</option>' for d in disciplinas)
-            if atual and atual not in disciplinas:
-                opcoes += f"<option selected>{e(atual)}</option>"
-            campos += f'<div><label>{rotulo}</label><select name="disciplina">{opcoes}</select></div>'
-        elif tipo == "ta":
-            campos += f'<div class="form-cheio"><label>{rotulo}</label><textarea name="{campo}" rows="3" placeholder="{e(ph)}">{e(val(campo))}</textarea></div>'
-        else:
-            campos += f'<div><label>{rotulo}</label><input type="{tipo}" name="{campo}" value="{e(val(campo))}" placeholder="{e(ph)}"></div>'
+
+def _campos_plano(ctx, turmas_lista, disciplinas, plano=None):
+    """Campos do formulario de plano (mesmos do modal 'Novo Plano de Aula')."""
+    v = lambda c, padrao="": _valor_plano(plano, c, padrao)  # noqa: E731
+    ano = ctx.get("ano", config.ANO_LETIVO)
+    op_turma = '<option value="">Selecionar turma</option>' + "".join(
+        f'<option value="{t["id"]}" {"selected" if plano is not None and t["id"] == plano["turma_id"] else ""}>'
+        f'{e(t["nome"])}</option>' for t in turmas_lista)
+    atual_disc = v("disciplina")
+    op_disc = '<option value="">Selecionar disciplina</option>' + "".join(
+        f'<option {"selected" if d == atual_disc else ""}>{e(d)}</option>' for d in disciplinas)
+    op_tipo = "".join(f'<option {"selected" if v("tipo_periodo", "Bimestral") == t else ""}>{t}</option>'
+                      for t in TIPOS_PERIODO)
+    op_per = "".join(f'<option {"selected" if v("periodo", "1º Bimestre") == b else ""}>{b}</option>'
+                     for b in db.BIMESTRES)
+    marcadas = set(x.strip() for x in v("competencias").split(",") if x.strip())
+    comps = "".join(
+        f'<label class="comp-item"><input type="checkbox" name="competencias" value="{n}" '
+        f'{"checked" if str(n) in marcadas else ""}><span><b>{n}.</b> {e(nome)}</span></label>'
+        for n, nome in enumerate(COMPETENCIAS_BNCC, 1))
+    anexo_atual = ""
+    if plano is not None and _valor_plano(plano, "arquivo_nome"):
+        anexo_atual = (f'<small class="anexo-atual">Arquivo atual: <a href="{ctx["prefixo"]}/planejamento/anexo/{plano["id"]}">'
+                       f'{e(_valor_plano(plano, "arquivo_nome"))}</a> (envie outro para substituir)</small>')
+    area = lambda campo, rotulo, ph="": (  # noqa: E731
+        f'<div class="form-cheio"><label>{rotulo}</label><textarea name="{campo}" rows="3" '
+        f'placeholder="{e(ph)}">{e(v(campo))}</textarea></div>')
+    return f"""
+    <div class="plano-secao"><h4>Dados básicos</h4><div class="form-grid">
+      <div><label>Ano letivo</label><input value="{ano}" disabled></div>
+      <div><label>Turma *</label><select name="turma_id" required>{op_turma}</select></div>
+      <div><label>Nível de ensino</label><input name="nivel_ensino_info" value="{NIVEL_ENSINO_PADRAO}" disabled></div>
+      <div><label>Componente curricular *</label><select name="disciplina" required>{op_disc}</select></div>
+      <div><label>Tipo de período</label><select name="tipo_periodo">{op_tipo}</select></div>
+      <div><label>Período</label><select name="periodo">{op_per}</select></div>
+    </div></div>
+    <div class="plano-secao"><h4>Plano externo (opcional)</h4>
+      <p class="sub">Envie um arquivo com o plano elaborado fora do sistema. Ao anexar um arquivo, o plano será considerado como preenchido.</p>
+      <label class="upload"><span>{ICONES["sol"]} Selecionar arquivo</span>
+        <input type="file" name="arquivo" accept="{','.join(EXTENSOES_ANEXO)}"></label>
+      {anexo_atual}</div>
+    <div class="plano-secao"><h4>Conteúdo pedagógico</h4><div class="form-grid">
+      {area("unidade_tematica", "Unidade temática", "Descreva a unidade temática conforme a BNCC...")}
+      {area("objeto_conhecimento", "Objeto de conhecimento", "Descreva os objetos de conhecimento conforme a BNCC...")}
+      <div class="form-cheio"><label>Competências gerais da BNCC</label>
+        <div class="comp-lista">{comps}</div></div>
+      {area("metodologia", "Metodologias", "Descreva as metodologias que serão utilizadas...")}
+      {area("recursos", "Recursos", "Liste os recursos necessários (materiais, tecnológicos, etc.)...")}
+      {area("atividade_avaliativa", "Avaliação", "Descreva os critérios e instrumentos de avaliação...")}
+      {area("referencia", "Referências", "Liste as referências bibliográficas e materiais de apoio...")}
+    </div></div>"""
+
+
+def _form_plano(ctx, turmas_lista, disciplinas, status_lista=None, plano=None):
+    """Formulario inline (usado no detalhe do plano)."""
     oculto = f'<input type="hidden" name="plano_id" value="{plano["id"]}">' if plano is not None else ""
-    return f"""<form method="post" action="{ctx['prefixo']}/planejamento/salvar">
-    <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">{oculto}
-    <div class="form-grid">{campos}</div>
-    <p style="margin-top:16px"><button type="submit">{"Salvar alterações" if plano is not None else "Criar plano de aula"}</button></p></form>"""
+    return (f'<form method="post" action="{ctx["prefixo"]}/planejamento/salvar" enctype="multipart/form-data" class="plano-form">'
+            f'<input type="hidden" name="csrf" value="{e(ctx["csrf"])}">{oculto}'
+            f'{_campos_plano(ctx, turmas_lista, disciplinas, plano)}'
+            f'<div class="plano-acoes"><button type="submit" name="status" value="Rascunho" class="btn btn-sec">Salvar rascunho</button>'
+            f'<button type="submit" name="status" value="Pendente" class="btn">Salvar Planejamento</button></div></form>')
+
+
+def _modal_plano(ctx, dialog_id, titulo, turmas_lista, disciplinas, plano=None):
+    oculto = f'<input type="hidden" name="plano_id" value="{plano["id"]}">' if plano is not None else ""
+    return (f'<dialog class="hor-modal plano-modal" id="{dialog_id}"><div class="hor-head"><b>{ICONES["diario"]} {titulo}</b>'
+            f'<button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest(\'dialog\').close()">×</button></div>'
+            f'<form method="post" action="{ctx["prefixo"]}/planejamento/salvar" enctype="multipart/form-data" class="plano-form">'
+            f'<input type="hidden" name="csrf" value="{e(ctx["csrf"])}">{oculto}'
+            f'<div class="plano-corpo">{_campos_plano(ctx, turmas_lista, disciplinas, plano)}</div>'
+            f'<div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest(\'dialog\').close()">Cancelar</button>'
+            f'<span class="plano-acoes-direita"><button type="submit" name="status" value="Rascunho" class="btn btn-sec">Salvar rascunho</button>'
+            f'<button type="submit" name="status" value="Pendente" class="btn">Salvar Planejamento</button></span></div></form></dialog>')
+
+
+def _pill_status(status):
+    cls, rotulo = PILL_STATUS.get(status, ("pill-rascunho", status or "Rascunho"))
+    return f'<span class="pill {cls}">{e(rotulo)}</span>'
 
 
 def bloco_inferior_planejamento(ctx, turmas_lista, disciplinas, status_lista, papel):
     p = ctx["prefixo"]
-    if papel == "coordenador":
-        return f"""<div class="caixa" id="novo-plano"><h2>Correção de planos</h2>
-    <p class="sub">A coordenação não cria o plano do professor: ela confere e corrige. Use o filtro de status para abrir a fila e clique em <b>Corrigir / validar</b>.</p>
-    <p style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="{p}/planejamento?status=Pendente">Ver pendentes</a><a class="btn btn-sec" href="{p}/planejamento?status=Devolvido">Ver devolvidos</a><a class="btn btn-sec" href="{p}/planejamento?status=Validado">Ver validados</a></p></div>"""
-    return f"""<div class="caixa" id="novo-plano"><h2>Novo Plano de Aula</h2><p class="sub">Selecione turma, disciplina e período. Preencha tema/objeto, habilidade BNCC, objetivos, metodologias, recursos e avaliação. Para enviar à coordenação, salve com status <b>Pendente</b>.</p>
-    {_form_plano(ctx, turmas_lista, disciplinas, status_lista)}</div>"""
+    if papel in ("coordenador", "gestor"):
+        return f"""<section class="caixa" id="correcao"><h2>Correção de planos</h2>
+    <p class="sub">A coordenação não cria o plano do professor: confere e corrige. Use os filtros de status para abrir a fila e clique em <b>Corrigir / validar</b>.</p>
+    <p class="plano-atalhos"><a class="btn" href="{p}/planejamento?status=Pendente">Ver pendentes</a>
+    <a class="btn btn-sec" href="{p}/planejamento?status=Devolvido">Ver devolvidos</a></p></section>"""
+    return ""
 
 
-def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, msg="", turma_sel="", status_sel=""):
+def pagina_planejamento(ctx, turmas_lista, planos, disciplinas, status_lista, msg="", turma_sel="", status_sel="",
+                        stats=None, anos=None, ano_sel="", disc_sel="", fechados=None):
     p = ctx["prefixo"]
     papel = ctx["usuario"]["papel"]
     eh_coord = papel in ("coordenador", "gestor")
-    op_turmas = "<option value=''>Todas as turmas</option>" + "".join(f'<option value="{t["id"]}" {"selected" if str(t["id"])==str(turma_sel) else ""}>{e(t["nome"])}</option>' for t in turmas_lista)
-    op_status = "<option value=''>Todos os status</option>" + "".join(f'<option {"selected" if status_sel==s else ""}>{e(s)}</option>' for s in status_lista)
-    linhas = ""
+    stats = stats or []
+    fechados = set(fechados or [])
+    anos = anos or []
+
+    def contar(status):
+        return sum(1 for x in stats if x["status"] == status)
+
+    cards = (_kpi_plano("planejamento", "Total", len(stats), "planos no ano")
+             + _kpi_plano("avaliacoes", "Pendentes", contar("Pendente"), "aguardando correção")
+             + _kpi_plano("sol", "Aprovados", contar("Validado"), "validados pela coordenação")
+             + _kpi_plano("comunicados", "Em revisão", contar("Devolvido"), "devolvidos ao professor"))
+    op_ano = '<option value="">Ano letivo atual</option><option value="todos" {}>Todos os anos</option>'.format(
+        "selected" if ano_sel == "todos" else "") + "".join(
+        f'<option value="{a}" {"selected" if str(a) == str(ano_sel) else ""}>{a}</option>' for a in anos)
+    op_turma = '<option value="">Todas as turmas</option>' + "".join(
+        f'<option value="{t["id"]}" {"selected" if str(t["id"]) == str(turma_sel) else ""}>{e(t["nome"])}</option>'
+        for t in turmas_lista)
+    op_disc = '<option value="">Todas as disciplinas</option>' + "".join(
+        f'<option {"selected" if d == disc_sel else ""}>{e(d)}</option>' for d in disciplinas)
+    op_status = '<option value="">Todos os status</option>' + "".join(
+        f'<option value="{s}" {"selected" if s == status_sel else ""}>{PILL_STATUS.get(s, ("", s))[1]}</option>'
+        for s in status_lista)
+    filtros = f"""<form method="get" action="{p}/planejamento" class="diario-filtros plano-filtros">
+      <label><select name="ano" onchange="this.form.submit()" aria-label="Ano letivo">{op_ano}</select></label>
+      <label><select name="turma_id" onchange="this.form.submit()" aria-label="Turma">{op_turma}</select></label>
+      <label><select name="disciplina" onchange="this.form.submit()" aria-label="Disciplina">{op_disc}</select></label>
+      <label><select name="status" onchange="this.form.submit()" aria-label="Status">{op_status}</select></label>
+      <noscript><button type="submit" class="btn">Filtrar</button></noscript></form>"""
+
+    modais, linhas = "", ""
     for pl in planos:
-        dia = int(str(pl["data_aula"])[8:10]) if pl["data_aula"] and len(str(pl["data_aula"])) == 10 else 1
-        quinzena = "Quinzena 1" if dia <= 15 else "Quinzena 2"
+        travado = papel == "professor" and pl["status"] in ("Pendente", "Validado")
+        bloqueado = pl["periodo"] in fechados
+        lock = ('<small class="lock-txt">🔒 Bimestre fechado</small>' if bloqueado else "")
+        data_st = ""
+        try:
+            d = _date.fromisoformat(str(pl["atualizado_em"])[:10])
+            data_st = f'<small class="data-st">{d.strftime("%d/%m/%Y")}</small>'
+        except (TypeError, ValueError):
+            pass
+        acoes = []
         if eh_coord:
-            rotulo_acao = "Corrigir / validar"
-            acao_html = f"<a href='{p}/planejamento/{pl['id']}'>{rotulo_acao}</a>"
-        elif papel == "professor" and pl["status"] in ("Pendente", "Validado"):
-            acao_html = f"<a href='{p}/planejamento/{pl['id']}'>Ver</a>"
+            acoes.append(f'<a href="{p}/planejamento/{pl["id"]}">Corrigir / validar</a>')
         else:
-            acao_html = (f"<a href='{p}/planejamento/{pl['id']}'>Ver / editar</a> "
-                         f"<form method='post' action='{p}/planejamento/excluir' style='display:inline'><input type='hidden' name='csrf' value=\"{e(ctx['csrf'])}\">"
-                         f"<input type='hidden' name='plano_id' value=\"{pl['id']}\"><button type='submit' class='btn-perigo' style='padding:6px 12px;font-size:12px'>Excluir</button></form>")
-        linhas += (f"<tr><td>{e(pl['data_aula'] or '—')}<br><small style='color:#7b8aa0'>{quinzena}</small></td><td><b>{e(pl['disciplina'])} · {quinzena}</b><br><small style='color:#7b8aa0'>{e(pl['turma_nome'])}</small></td>"
-                   f"<td>{e(pl['objeto_conhecimento'] or pl['unidade_tematica'] or 'Sem objeto definido')}<br><small style='color:#7b8aa0'>{e(pl['habilidade_bncc'])}</small></td>"
-                   f"<td>{tag_status_plano(pl['status'])}<br><small style='color:#7b8aa0'>{e((pl['parecer'] or '')[:90])}</small></td>" if ('parecer' in pl.keys() and pl['parecer']) else f"<td>{tag_status_plano(pl['status'])}</td>"
-                   f"<td>{acao_html}</td></tr>")
-    conteudo = f"""
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
-    <div class="tabs"><span class="tab ativa">Planos de Aula</span><span class="tab inativa" title="Os planos anuais entram numa próxima etapa">Planos Anuais · em breve</span><span style="margin-left:auto"><a class="btn" href="#novo-plano">+ Novo Plano</a></span></div>
-    <div class="caixa"><h2>🗓 Planejamento</h2><p class="sub">Planos quinzenais/mensais alinhados à BNCC: unidade temática → objeto de conhecimento → habilidade → objetivo → metodologia → recursos → avaliação. Status no padrão da referência: Rascunho, Pendente, Validado ou Devolvido.</p>
-    <form method="get" action="{p}/planejamento" class="filtro-barra" style="margin-bottom:14px">
-      <div style="flex:2;min-width:200px"><label>Turma</label><select name="turma_id">{op_turmas}</select></div>
-      <div style="flex:1;min-width:160px"><label>Status</label><select name="status">{op_status}</select></div>
-      <div><button type="submit" class="btn-sec">Filtrar</button></div></form>
-    <table><tr><th>Data</th><th>Plano / turma</th><th>Objeto / habilidade BNCC</th><th>Status</th><th></th></tr>
-    {linhas or '<tr><td colspan="5">Nenhum plano encontrado.</td></tr>'}</table></div>
-    {bloco_inferior_planejamento(ctx, turmas_lista, disciplinas, status_lista, papel)}"""
+            acoes.append(f'<a href="{p}/planejamento/{pl["id"]}">Ver detalhes</a>')
+            if not travado:
+                acoes.append(f'<button type="button" class="link-btn" onclick="document.getElementById(\'edita-{pl["id"]}\').showModal()">Editar</button>')
+                modais += _modal_plano(ctx, f"edita-{pl['id']}", "Editar Plano de Aula", turmas_lista, disciplinas, pl)
+            if not travado:
+                acoes.append(f'<form method="post" action="{p}/planejamento/excluir" class="form-inline" '
+                             f'onsubmit="return confirm(\'Excluir este plano?\')"><input type="hidden" name="csrf" value="{e(ctx["csrf"])}">'
+                             f'<input type="hidden" name="plano_id" value="{pl["id"]}"><button type="submit" class="link-btn perigo">Excluir</button></form>')
+        acoes_html = (f'<details class="acoes-menu"><summary aria-label="Ações">⋯</summary>'
+                      f'<div class="acoes-lista">{"".join(acoes)}</div></details>')
+        linhas += (f'<tr><td><b>{e(pl["turma_nome"])}</b></td><td>{e(pl["disciplina"])}</td>'
+                   f'<td>{e(pl["tipo_periodo"] or "Bimestral")}</td><td>{e(pl["periodo"] or "—")}</td>'
+                   f'<td>{_pill_status(pl["status"])}{lock}{data_st}</td><td class="acoes-col">{acoes_html}</td></tr>')
+    tabela = (f'<div class="reg-scroll"><table class="reg-tab plano-tab"><tr><th>Turma</th><th>Disciplina</th>'
+              f'<th>Tipo período</th><th>Período</th><th>Validação</th><th>Ações</th></tr>{linhas}</table></div>'
+              if planos else '<p class="vazio-td">Nenhum plano encontrado com esses filtros.</p>')
+    botao_novo = ""
+    modal_novo = ""
+    if not eh_coord and turmas_lista:
+        botao_novo = ('<button type="button" class="btn btn-novo" onclick="document.getElementById(\'novo-plano\').showModal()">'
+                      '+ Novo Plano de Aula</button>')
+        modal_novo = _modal_plano(ctx, "novo-plano", "Novo Plano de Aula", turmas_lista, disciplinas)
+    abas = ('<div class="abas"><span class="aba ativa">Planos de Aula</span>'
+            '<span class="aba" title="Os planos anuais entram numa próxima etapa">Planos Anuais · em breve</span></div>')
+    conteudo = f"""{_aviso_msg(msg)}
+    <div class="plano-topo"><div><h2 class="plano-titulo">Planejamento Pedagógico</h2>
+      <p class="sub">Gerencie seus planos de aula e planos anuais alinhados à BNCC.</p></div>{botao_novo}</div>
+    {abas}
+    <div class="kpis-plano">{cards}</div>
+    {filtros}
+    <section class="caixa">{tabela}</section>
+    {bloco_inferior_planejamento(ctx, turmas_lista, disciplinas, status_lista, papel)}
+    {modal_novo}{modais}"""
     return layout("Planejamento", ctx, conteudo, "planejamento")
+
+
+def _kpi_plano(icone, titulo, valor, sub):
+    return (f'<div class="kpi-plano"><span class="kpi-plano-icone">{ICONES[icone]}</span>'
+            f'<div><b>{valor}</b><small>{titulo}</small><span>{sub}</span></div></div>')
 
 
 def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, msg=""):
     def bloco(rotulo, campo):
-        v = plano[campo] if campo in plano.keys() else ""
+        v = _valor_plano(plano, campo)
         corpo = _nl(v) or '<span style="color:#9ca3af">não preenchido</span>'
         return f"<h3 style='margin:16px 0 4px;font-size:14px'>{rotulo}</h3><p style='line-height:1.6'>{corpo}</p>"
 
@@ -1049,48 +1149,53 @@ def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, ms
     eh_coord = papel in ("coordenador", "gestor")
     travado = (papel == "professor" and plano["status"] in ("Pendente", "Validado"))
     op_parecer = "".join(f'<option {"selected" if plano["status"]==s else ""}>{e(s)}</option>' for s in ["Pendente", "Validado", "Devolvido"])
-    parecer_txt = plano["parecer"] if "parecer" in plano.keys() else ""
+    parecer_txt = _valor_plano(plano, "parecer")
     bloco_parecer = ""
     if parecer_txt:
         bloco_parecer = (f"<div class='caixa' style='border-color:#9fd0ff'><h2>Devolutiva da coordenação</h2>"
                          f"<p style='line-height:1.7'>{_nl(parecer_txt)}</p>"
                          f"<p class='sub'>Status atual: {tag_status_plano(plano['status'])}</p></div>")
+    anexo = ""
+    if _valor_plano(plano, "arquivo_nome"):
+        anexo = (f"<h3 style='margin:16px 0 4px;font-size:14px'>Plano externo anexado</h3>"
+                 f"<p><a href='{ctx['prefixo']}/planejamento/anexo/{plano['id']}'>{e(_valor_plano(plano, 'arquivo_nome'))}</a></p>")
+    comp_marc = [x.strip() for x in _valor_plano(plano, "competencias").split(",") if x.strip()]
+    comp_txt = ", ".join(f"{n}. {COMPETENCIAS_BNCC[int(n) - 1]}" for n in comp_marc if n.isdigit() and 0 < int(n) <= 10)
     form_coord = ""
     if eh_coord:
-        form_coord = f"""<div class="caixa"><h2>Correção da coordenação</h2>
-        <p class="sub">Confira turma, disciplina e habilidade BNCC. Se estiver tudo certo, <b>valide</b>. Se precisar de ajuste, <b>devolva</b> com a orientação escrita — o plano volta a ficar editável para o professor. Observação não é obrigatória para validar.</p>
+        form_coord = f"""<section class="caixa"><h2>Correção da coordenação</h2>
+        <p class="sub">Confira turma, componente e competências. Se estiver tudo certo, <b>valide</b>. Se precisar de ajuste, <b>devolva</b> com a orientação escrita.</p>
         <form method="post" action="{ctx['prefixo']}/planejamento/parecer">
-          <input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-          <input type="hidden" name="plano_id" value="{plano['id']}">
+          <input type="hidden" name="csrf" value="{e(ctx['csrf'])}"><input type="hidden" name="plano_id" value="{plano['id']}">
           <label>Decisão</label><select name="status">{op_parecer}</select>
           <label>Parecer / observação para o professor</label>
           <textarea name="parecer" rows="4" placeholder="Ex.: Validado. Sugestão: incluir uma dinâmica de fechamento.">{e(parecer_txt or '')}</textarea>
-          <p style="margin-top:14px"><button type="submit">Salvar parecer</button></p></form></div>"""
+          <p style="margin-top:14px"><button type="submit">Salvar parecer</button></p></form></section>"""
     if travado:
-        bloco_edicao = ("<div class='caixa'><h2>Plano enviado para a coordenação</h2>"
-                        "<p class='sub'>Enquanto estiver <b>Pendente</b> ou <b>Validado</b>, o professor não edita o plano — igual aos diários oficiais. Se a coordenação <b>devolver</b>, ele volta a ficar editável aqui.</p></div>")
+        bloco_edicao = ("<section class='caixa'><h2>Plano enviado para a coordenação</h2>"
+                        "<p class='sub'>Enquanto estiver <b>Pendente</b> ou <b>Validado</b>, o professor não edita o plano. "
+                        "Se a coordenação <b>devolver</b>, ele volta a ficar editável aqui.</p></section>")
     elif eh_coord:
         bloco_edicao = ""
     else:
-        bloco_edicao = ("<div class='caixa'><h2>Editar plano</h2>"
-                        "<p class='sub'>Para enviar para correção, salve com o status <b>Pendente</b>. Em <b>Rascunho</b> ele ainda é só seu; <b>Devolvido</b> significa que a coordenação pediu ajuste.</p>"
-                        + _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano) + "</div>")
+        bloco_edicao = ("<section class='caixa'><h2>Editar plano</h2>"
+                        "<p class='sub'>Para enviar para correção, salve como <b>Salvar Planejamento</b> (Pendente). Em rascunho ele ainda é só seu.</p>"
+                        + _form_plano(ctx, turmas_lista, disciplinas, status_lista, plano) + "</section>")
     conteudo = f"""
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
+    {_aviso_msg(msg)}
     <p style="margin-bottom:14px"><a href="{ctx['prefixo']}/planejamento">← Todos os planos</a></p>
-    <div class="caixa"><h2>{e(plano['disciplina'])} — {e(plano['turma_nome'])}</h2>
-    <p class="sub">{e(plano['data_aula'] or 'sem data')} · {e(plano['duracao'])} · {tag_status_plano(plano['status'])}</p>
-    {bloco("🎯 Habilidade BNCC", "habilidade_bncc")}
-    {bloco("📌 Unidade temática / Objeto de conhecimento", "unidade_tematica")}
-    <p style="line-height:1.6">{_nl(plano['objeto_conhecimento'])}</p>
-    {bloco("✅ Objetivo da aula", "objetivo")}
-    {bloco("📚 Conteúdo", "conteudo")}
-    {bloco("🧭 Metodologia (início · desenvolvimento · fechamento)", "metodologia")}
-    {bloco("🧰 Recursos didáticos", "recursos")}
-    {bloco("🏅 Atividade avaliativa e critérios", "atividade_avaliativa")}
-    {bloco("♿ Adaptações / inclusão", "adaptacoes")}
-    {bloco("📖 Referências", "referencia")}
-    </div>
+    <section class="caixa"><h2>{e(plano['disciplina'])} — {e(plano['turma_nome'])}</h2>
+    <p class="sub">{e(_valor_plano(plano, 'periodo') or 'período não informado')} · {e(_valor_plano(plano, 'tipo_periodo') or 'Bimestral')} · {e(_valor_plano(plano, 'nivel_ensino') or NIVEL_ENSINO_PADRAO)} · {tag_status_plano(plano['status'])}</p>
+    {bloco("Unidade temática", "unidade_tematica")}
+    {bloco("Objeto de conhecimento", "objeto_conhecimento")}
+    <h3 style='margin:16px 0 4px;font-size:14px'>Competências gerais da BNCC</h3>
+    <p style='line-height:1.6'>{e(comp_txt) or '<span style="color:#9ca3af">não preenchido</span>'}</p>
+    {bloco("Metodologias", "metodologia")}
+    {bloco("Recursos", "recursos")}
+    {bloco("Avaliação", "atividade_avaliativa")}
+    {bloco("Referências", "referencia")}
+    {anexo}
+    </section>
     {bloco_parecer}{form_coord}{bloco_edicao}"""
     return layout("Plano de Aula", ctx, conteudo, "planejamento")
 

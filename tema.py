@@ -374,6 +374,70 @@ body.recolhido nav a.ativo::before{left:-8px}
 .chamada summary{display:flex;flex-direction:column;gap:2px}
 .chamada summary small{font-weight:400;color:var(--muted)}
 .chamada .sub{margin-top:10px}
+/* ---------- planejamento (layout do print) ---------- */
+.plano-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.plano-titulo{font-size:24px;color:var(--ink);margin:0 0 4px}
+.btn-novo{background:linear-gradient(135deg,#3b82f6,#2563eb);box-shadow:0 6px 16px rgba(37,99,235,.28);padding:11px 18px;border-radius:12px;font-weight:700}
+.btn-novo:hover{transform:translateY(-1px)}
+.abas{display:inline-flex;gap:4px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:18px;box-shadow:var(--sh)}
+.aba{padding:9px 16px;border-radius:9px;font-size:14px;font-weight:600;color:var(--muted)}
+.aba.ativa{background:var(--brand-s);color:var(--brand-e)}
+.aba:not(.ativa){cursor:default;opacity:.85}
+.kpis-plano{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px}
+.kpi-plano{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--sh);transition:transform .2s var(--ease),box-shadow .2s}
+.kpi-plano:hover{transform:translateY(-2px);box-shadow:var(--sh-h)}
+.kpi-plano-icone{width:44px;height:44px;border-radius:12px;background:var(--brand-s);color:var(--brand-e);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.kpi-plano-icone .svg{width:22px;height:22px}
+.kpi-plano b{display:block;font-size:26px;color:var(--ink);line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi-plano small{display:block;font-size:13px;font-weight:600;color:var(--ink-2)}
+.kpi-plano span{font-size:12px;color:var(--muted)}
+.plano-filtros{gap:12px}
+.plano-filtros select{min-width:190px}
+.pill{display:inline-block;color:#fff;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px}
+.pill-aprovado{background:#2f80ed}
+.pill-pendente{background:#f59e0b}
+.pill-revisao{background:#f97316}
+.pill-rascunho{background:#94a3b8}
+.lock-txt{display:block;color:var(--danger);font-size:12px;margin-top:6px}
+.data-st{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.plano-tab td{vertical-align:middle}
+.acoes-col{width:70px;text-align:right}
+.acoes-menu{position:relative;display:inline-block}
+.acoes-menu summary{list-style:none;cursor:pointer;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:18px;color:var(--ink-2);user-select:none}
+.acoes-menu summary::-webkit-details-marker{display:none}
+.acoes-menu summary:hover{background:#f8fafc}
+.acoes-lista{position:absolute;right:0;top:40px;z-index:20;min-width:180px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 30px rgba(15,23,42,.14);padding:6px;display:flex;flex-direction:column;align-items:stretch}
+.acoes-lista a,.link-btn{display:block;text-align:left;padding:9px 12px;border-radius:8px;color:var(--ink-2);font-size:14px;text-decoration:none;background:none;border:0;cursor:pointer;font-family:inherit}
+.acoes-lista a:hover,.link-btn:hover{background:#f1f5f9;text-decoration:none}
+.link-btn.perigo{color:var(--danger)}
+.acoes-lista form{margin:0}
+.plano-modal{width:min(780px,95vw)}
+.plano-corpo{max-height:66vh;overflow-y:auto;padding:4px 22px 6px}
+.plano-secao{padding:16px 0;border-bottom:1px solid var(--line)}
+.plano-secao:last-child{border-bottom:0}
+.plano-secao h4{margin:0 0 12px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.plano-secao .sub{margin:0 0 10px}
+.plano-form .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.plano-form .form-grid .form-cheio{grid-column:1/-1}
+.plano-form label{font-size:13px;font-weight:600;color:var(--ink-2)}
+.plano-form input:disabled{background:#f1f5f9;color:var(--muted)}
+.comp-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;max-height:220px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:10px;background:#fbfcfd}
+.comp-item{display:flex;align-items:center;gap:10px;font-weight:500;padding:8px 10px;border-radius:9px;cursor:pointer;margin:0}
+.comp-item:hover{background:#fff}
+.comp-item input{width:auto;margin:0;accent-color:var(--brand)}
+.comp-item span{font-size:13.5px;color:var(--ink-2)}
+.comp-item b{color:var(--ink)}
+.upload{display:block;margin:0;cursor:pointer}
+.upload span{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px dashed #94a3b8;border-radius:12px;padding:14px;color:var(--ink-2);font-weight:600;background:#f8fafc}
+.upload span:hover{border-color:var(--brand);color:var(--brand-e)}
+.upload span .svg{width:18px;height:18px}
+.upload input{display:none}
+.anexo-atual{display:block;margin-top:8px;color:var(--muted)}
+.plano-acoes,.plano-acoes-direita{display:flex;gap:10px;flex-wrap:wrap}
+.plano-form .plano-acoes{justify-content:flex-end;padding:14px 0 4px}
+.plano-modal .hor-foot{justify-content:space-between}
+.plano-atalhos{display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:700px){.plano-form .form-grid{grid-template-columns:1fr}}
 @media(max-width:760px){.acessos{grid-template-columns:1fr 1fr}.acc{min-height:118px;padding:14px}}
 /* ---------- cadastros (turmas, alunos, disciplinas, aulas) ---------- */
 .cadastro{padding:14px 18px}

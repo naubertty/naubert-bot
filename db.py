@@ -239,7 +239,13 @@ def _migrar(conn):
                        ("bimestre", "TEXT NOT NULL DEFAULT '1º Bimestre'"),
                        ("descricao", "TEXT NOT NULL DEFAULT ''")],
         "planos_aula": [("parecer", "TEXT NOT NULL DEFAULT ''"),
-                        ("parecer_por", "INTEGER")],
+                        ("parecer_por", "INTEGER"),
+                        ("tipo_periodo", "TEXT NOT NULL DEFAULT 'Bimestral'"),
+                        ("periodo", "TEXT NOT NULL DEFAULT ''"),
+                        ("nivel_ensino", "TEXT NOT NULL DEFAULT ''"),
+                        ("competencias", "TEXT NOT NULL DEFAULT ''"),
+                        ("arquivo_nome", "TEXT NOT NULL DEFAULT ''"),
+                        ("arquivo_caminho", "TEXT NOT NULL DEFAULT ''")],
         "turmas": [("ano", "INTEGER NOT NULL DEFAULT 2026")],
         "usuarios": [("trocar_senha", "INTEGER NOT NULL DEFAULT 0")],
     }
@@ -1057,20 +1063,30 @@ def estatisticas_dashboard(conn, escola_id, professor_id=None):
 
 
 # ------------------------- planos de aula (BNCC) -------------------------
-CAMPOS_PLANO = ["disciplina", "duracao", "data_aula", "unidade_tematica", "objeto_conhecimento",
-                "habilidade_bncc", "objetivo", "conteudo", "metodologia", "recursos",
-                "atividade_avaliativa", "adaptacoes", "referencia", "status"]
+CAMPOS_PLANO = ["disciplina", "tipo_periodo", "periodo", "nivel_ensino", "unidade_tematica",
+                "objeto_conhecimento", "competencias", "metodologia", "recursos",
+                "atividade_avaliativa", "referencia", "status"]
+NIVEL_ENSINO_PADRAO = "Anos Finais (6º ao 9º)"
 
 
-def listar_planos(conn, escola_id, professor_id=None, turma_id=None, status=None, desde=None, limite=None):
+def listar_planos(conn, escola_id, professor_id=None, turma_id=None, status=None, desde=None, limite=None,
+                  ano=None, disciplina=None):
+    """ano=None: ano ativo; ano=0: todos os anos; ano=AAAA: esse ano."""
     sql = """SELECT p.*, t.nome turma_nome, u.nome professor_nome FROM planos_aula p
              JOIN turmas t ON t.id=p.turma_id LEFT JOIN usuarios u ON u.id=p.professor_id
              WHERE p.escola_id=?"""
     params = [escola_id]
-    cfg = ano_ativo(conn, escola_id)
-    if cfg:
+    if ano is None:
+        cfg = ano_ativo(conn, escola_id)
+        if cfg:
+            sql += " AND t.ano=?"
+            params.append(cfg["ano"])
+    elif ano:
         sql += " AND t.ano=?"
-        params.append(cfg["ano"])
+        params.append(int(ano))
+    if disciplina:
+        sql += " AND p.disciplina=?"
+        params.append(disciplina)
     if professor_id:
         sql += " AND (t.professor_id=? OR t.id IN (SELECT turma_id FROM turma_disciplinas WHERE professor_id=?))"
         params += [professor_id, professor_id]
@@ -1100,6 +1116,8 @@ def salvar_plano(conn, escola_id, usuario_id, form):
     turma_row = turma(conn, escola_id, int(form.get("turma_id") or 0))
     if not turma_row:
         return None
+    form = dict(form)
+    form["nivel_ensino"] = NIVEL_ENSINO_PADRAO
     valores = [form.get(c, "") for c in CAMPOS_PLANO]
     plano_id = form.get("plano_id") or ""
     if plano_id and plano_por_id(conn, escola_id, int(plano_id)):
@@ -1458,3 +1476,17 @@ def lancamentos_turma(conn, escola_id, turma_id):
         mapa.setdefault(r["data"], {})[r["aluno_id"]] = r
     return mapa
 
+
+def anos_da_escola(conn, escola_id):
+    return [r["ano"] for r in conn.execute(
+        "SELECT ano FROM anos_letivos WHERE escola_id=? ORDER BY ano DESC", (escola_id,)).fetchall()]
+
+
+def salvar_anexo(conn, escola_id, plano_id, nome, caminho):
+    """Troca o arquivo do plano; devolve o caminho antigo (para apagar do disco)."""
+    antigo = conn.execute("SELECT arquivo_caminho FROM planos_aula WHERE id=? AND escola_id=?",
+                          (plano_id, escola_id)).fetchone()
+    conn.execute("UPDATE planos_aula SET arquivo_nome=?, arquivo_caminho=? WHERE id=? AND escola_id=?",
+                 (nome, caminho, plano_id, escola_id))
+    conn.commit()
+    return antigo["arquivo_caminho"] if antigo else ""

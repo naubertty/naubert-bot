@@ -11,6 +11,7 @@ apontar para ESTE servidor; e a mesma maquina/base atende as duas ao mesmo tempo
 Rodar:  python3 app.py        (PORTA via variavel PORT, padrao 8000)
 """
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -57,6 +58,11 @@ def slug_do_host(host, conn):
     if rotulo and rotulo not in ("localhost",):
         return db.escola_por_slug(conn, rotulo)
     return None
+
+
+def pasta_anexos(escola_id):
+    """Anexos de planos ficam ao lado do banco (pasta data/, fora do Git)."""
+    return os.path.join(os.path.dirname(db.DB_PATH), "anexos", str(escola_id))
 
 
 CADASTRO_ROTAS = {"turmas/salvar", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
@@ -195,9 +201,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def _form(self):
         tam = int(self.headers.get("Content-Length") or 0)
-        bruto = self.rfile.read(tam).decode() if tam else ""
-        qs = urllib.parse.parse_qs(bruto, keep_blank_values=True)
-        return {k: v[0] for k, v in qs.items()}
+        bruto = self.rfile.read(tam) if tam else b""
+        self._uploads = {}
+        ctype = self.headers.get("Content-Type") or ""
+        if ctype.startswith("multipart/form-data"):
+            return self._ler_multipart(ctype, bruto)
+        qs = urllib.parse.parse_qs(bruto.decode(errors="replace"), keep_blank_values=True)
+        return {k: ",".join(v) for k, v in qs.items()}
+
+    def _ler_multipart(self, ctype, bruto):
+        """Campos de texto (repetidos viram 'a,b') e arquivos em self._uploads[nome] = (nome_arquivo, bytes)."""
+        from email.parser import BytesParser
+        from email.policy import default as _policy_padrao
+        cabecalho = b"Content-Type: " + ctype.encode() + b"\r\n\r\n"
+        msg = BytesParser(policy=_policy_padrao).parsebytes(cabecalho + bruto)
+        campos = {}
+        for parte in msg.iter_parts():
+            nome = parte.get_param("name", header="content-disposition")
+            if not nome:
+                continue
+            arquivo = parte.get_filename()
+            dados = parte.get_payload(decode=True) or b""
+            if arquivo is not None:
+                if dados:
+                    self._uploads[nome] = (arquivo, dados)
+                continue
+            campos.setdefault(nome, []).append(dados.decode("utf-8", "replace"))
+        return {k: ",".join(v) for k, v in campos.items()}
 
     def _atributos_cookie(self):
         """Cookie de sessao compativel com o preview em iframe HTTPS.
@@ -485,10 +515,40 @@ class Handler(BaseHTTPRequestHandler):
 
             if rota == "planejamento":
                 turmas = db.turmas_da_escola(conn, eid, pid)
-                planos = db.listar_planos(conn, eid, pid, turma_id=int(query["turma_id"]) if query.get("turma_id") else None,
-                                          status=query.get("status") or None)
-                return self._enviar(paginas.pagina_planejamento(ctx, turmas, planos, db.DISCIPLINAS, db.STATUS_PLANO,
-                                                               query.get("msg", ""), query.get("turma_id", ""), query.get("status", "")))
+                ano_q = query.get("ano", "")
+                ano_arg = None if not ano_q else (0 if ano_q == "todos" else int(ano_q) if ano_q.isdigit() else None)
+                ano_ref = int(ano_q) if ano_q.isdigit() else None
+                if ano_ref is None:
+                    cfg_p = db.ano_ativo(conn, eid)
+                    ano_ref = cfg_p["ano"] if cfg_p else config.ANO_LETIVO
+                disc_q = query.get("disciplina", "")
+                turma_q = query.get("turma_id", "")
+                status_q = query.get("status", "")
+                planos = db.listar_planos(conn, eid, pid, turma_id=int(turma_q) if turma_q.isdigit() else None,
+                                          status=status_q or None, ano=ano_arg, disciplina=disc_q or None)
+                stats = db.listar_planos(conn, eid, pid, ano=ano_arg)
+                fechados = [b for b, v in db.bimestres_status(conn, eid, ano_ref).items() if v]
+                return self._enviar(paginas.pagina_planejamento(
+                    ctx, turmas, planos, db.DISCIPLINAS, db.STATUS_PLANO, query.get("msg", ""), turma_q, status_q,
+                    stats=stats, anos=db.anos_da_escola(conn, eid), ano_sel=ano_q, disc_sel=disc_q,
+                    fechados=fechados))
+
+            m_anexo = re.fullmatch(r"planejamento/anexo/(\d+)", rota)
+            if m_anexo:
+                plano = db.plano_por_id(conn, eid, int(m_anexo.group(1)))
+                if not plano or not plano["arquivo_caminho"]:
+                    return self._enviar("Arquivo não encontrado nesta escola.", status=404)
+                if pid and not db.professor_pode_turma(conn, eid, plano["turma_id"], pid):
+                    return self._enviar("Plano de outra turma/professor.", status=403)
+                caminho = os.path.join(pasta_anexos(eid), os.path.basename(plano["arquivo_caminho"]))
+                if not os.path.isfile(caminho):
+                    return self._enviar("Arquivo não encontrado.", status=404)
+                with open(caminho, "rb") as fh:
+                    dados = fh.read()
+                tipo_arq = mimetypes.guess_type(plano["arquivo_nome"])[0] or "application/octet-stream"
+                nome_dl = plano["arquivo_nome"].replace('"', "")
+                return self._enviar(dados, tipo=tipo_arq, extra={
+                    "Content-Disposition": f'attachment; filename="{nome_dl}"'})
 
             m = re.fullmatch(r"planejamento/(\d+)", rota)
             if m:
@@ -610,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             if rota in ("diario/aula", "diario/salvar"):
                 bloqueio = db.mensagem_bloqueio(conn, eid, data=form.get("data") or date.today().isoformat())
             elif rota == "planejamento/salvar":
-                bloqueio = db.mensagem_bloqueio(conn, eid, data=form.get("data_aula"))
+                bloqueio = db.mensagem_bloqueio(conn, eid, bimestre=form.get("periodo") or None)
             elif rota == "planejamento/parecer":
                 pl_b = db.plano_por_id(conn, eid, int(form.get("plano_id") or 0))
                 bloqueio = db.mensagem_bloqueio(conn, eid, data=pl_b["data_aula"]) if pl_b else None
@@ -700,7 +760,28 @@ class Handler(BaseHTTPRequestHandler):
                         destino_status = f"{prefixo}/planejamento/{plano_existente['id']}" if plano_existente else f"{prefixo}/planejamento"
                         return self._redirect(destino_status + "?msg=" + urllib.parse.quote(
                             "Professor salva como Rascunho ou envia como Pendente; Validado/Devolvido é decisão da coordenação."))
+                upload = self._uploads.get("arquivo")
+                if upload:
+                    ext_up = os.path.splitext(upload[0])[1].lower()
+                    if ext_up not in paginas.EXTENSOES_ANEXO:
+                        return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote(
+                            "Arquivo não aceito: envie PDF, Word, ODT, PNG ou JPG."))
+                    if len(upload[1]) > 5 * 1024 * 1024:
+                        return self._redirect(f"{prefixo}/planejamento?msg=" + urllib.parse.quote(
+                            "Arquivo muito grande: o limite é 5 MB."))
                 plano_id = db.salvar_plano(conn, eid, sessao["uid"], form)
+                if plano_id and upload:
+                    nome_disco = secrets.token_hex(12) + os.path.splitext(upload[0])[1].lower()
+                    pasta = pasta_anexos(eid)
+                    os.makedirs(pasta, exist_ok=True)
+                    with open(os.path.join(pasta, nome_disco), "wb") as fh:
+                        fh.write(upload[1])
+                    antigo = db.salvar_anexo(conn, eid, plano_id, os.path.basename(upload[0])[:120], nome_disco)
+                    if antigo:
+                        try:
+                            os.remove(os.path.join(pasta, os.path.basename(antigo)))
+                        except OSError:
+                            pass
                 if plano_id:
                     db.auditar(conn, eid, sessao["uid"], "plano salvo",
                                f"plano {plano_id} ({form.get('disciplina','')}) como {form.get('status','Rascunho')}")
