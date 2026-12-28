@@ -111,7 +111,7 @@ if(t){try{sessionStorage.setItem('po_token',t);}catch(e){}
 document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;
 try{if(a.href.indexOf('/sair')>-1){var sairUrl=new URL(a.href);sairUrl.searchParams.set('s',t);a.href=sairUrl.toString();try{sessionStorage.removeItem('po_token');}catch(err){}return;}
 if(a.origin===location.origin&&a.pathname.indexOf('/login-demo/')!==0){var url=new URL(a.href);if(!url.searchParams.get('s')){url.searchParams.set('s',t);a.href=url.toString();}}}catch(err){}},true);
-document.addEventListener('submit',function(e){try{var url=new URL(e.target.action||location.href);if(url.origin===location.origin&&!url.searchParams.get('s')){url.searchParams.set('s',t);e.target.action=url.toString();}}catch(err){}},true);}})();</script>
+document.addEventListener('submit',function(e){try{var f=e.target;var url=new URL(f.action||location.href);if(url.origin!==location.origin)return;if((f.method||'get').toLowerCase()==='get'){if(!f.querySelector('input[name="s"]')){var h=document.createElement('input');h.type='hidden';h.name='s';h.value=t;f.appendChild(h);}}else if(!url.searchParams.get('s')){url.searchParams.set('s',t);f.action=url.toString();}}catch(err){}},true);}})();</script>
 """
 
 

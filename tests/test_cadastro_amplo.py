@@ -133,5 +133,13 @@ class FiltrosComToken(unittest.TestCase):
             self.assertNotIn("this.form.submit()", f.read())
 
 
+    def test_formularios_get_levam_o_token_como_campo_oculto(self):
+        # Em GET o navegador descarta a query do action; o token precisa ser campo oculto.
+        import sys as _sys
+        _sys.path.insert(0, ROOT)
+        import paginas
+        self.assertIn("h.name='s'", paginas.SCRIPT_TOKEN)
+
+
 if __name__ == "__main__":
     unittest.main()
