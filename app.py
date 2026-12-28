@@ -444,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                 busca = (query.get("q") or "").strip().lower()
                 if busca:
                     lista_com = [c for c in lista_com if busca in (c["titulo"] or "").lower() or busca in (c["corpo"] or "").lower()]
-                return self._enviar(paginas.pagina_comunicados(ctx, lista_com, query.get("msg", ""), busca))
+                return self._enviar(paginas.pagina_comunicados(ctx, lista_com, query.get("msg", ""), busca, query.get("aba", "recebidos")))
 
             if rota == "avaliacoes":
                 qs = urllib.parse.urlencode(query)

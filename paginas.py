@@ -1309,37 +1309,69 @@ def pagina_plano_detalhe(ctx, plano, turmas_lista, disciplinas, status_lista, ms
     return layout("Plano de Aula", ctx, conteudo, "planejamento")
 
 
-def pagina_comunicados(ctx, lista, msg="", busca=""):
+def pagina_comunicados(ctx, lista, msg="", busca="", aba="recebidos"):
     p = ctx["prefixo"]
     uid = ctx["usuario"]["id"]
+    recebidos = [c for c in lista if c["autor_id"] != uid]
     enviados = [c for c in lista if c["autor_id"] == uid]
+    mostrar = enviados if aba == "enviados" else recebidos
+
     def cartao(c):
-        return (f"<div style='border:1px solid #dbe7f3;border-radius:14px;padding:16px 18px;margin-bottom:12px'>"
-                f"<div style='display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap'><b>{e(c['titulo'])}</b>"
-                f"<small style='color:#7b8aa0'>{e(c['criado_em'])}</small></div>"
-                f"<small style='color:#7b8aa0'>Por {e(c['autor'] or 'Secretaria')} · somente {e(ctx['escola']['nome'])}</small>"
-                f"<p style='margin-top:8px;line-height:1.6'>{_nl(c['corpo'])}</p></div>")
-    recebidos_html = "".join(cartao(c) for c in lista) or '<div class="empty"><div class="vazio-icone">📥</div><b>Nenhum comunicado recebido</b><br>Os comunicados da Secretaria e desta escola aparecerão aqui.</div>'
-    enviados_html = "".join(cartao(c) for c in enviados) or '<div class="empty"><div class="vazio-icone">📤</div>Você ainda não publicou comunicados nesta escola.</div>'
-    conteudo = f"""
-    <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px">
-      <div><h2 style="font-size:22px;color:#102a4c">Comunicados</h2><p style="color:#7b8aa0;font-size:13px;margin-top:4px">Comunicados oficiais da escola e envio para a comunidade escolar.</p></div>
-      <a class="btn" href="#novo-comunicado">+ Novo Comunicado</a></div>
-    {"<div class='ok'>"+e(msg)+"</div>" if msg else ""}
-    <div class="caixa">
-      <div class="tabs"><span class="tab ativa">📥 Recebidos</span><span class="tab">📤 Enviados por mim · {len(enviados)}</span></div>
-      <form method="get" action="{p}/comunicados" class="filtro-barra" style="margin-bottom:16px">
-        <div class="search-box" style="flex:1;min-width:240px"><span>🔎</span><input name="q" value="{e(busca)}" placeholder="Buscar comunicados..."></div>
-        <div><button type="submit" class="btn-sec">Buscar</button></div></form>
-      <h3 style="margin-bottom:12px">Recebidos</h3>{recebidos_html}
-      <h3 style="margin:22px 0 12px">Enviados por mim</h3>{enviados_html}
+        autor = e(c["autor"] or "Secretaria")
+        return (f'<article class="com-card"><div class="com-topo"><span class="com-icone">{ICONES["comunicados"]}</span>'
+                f'<div class="com-titulo"><b>{e(c["titulo"])}</b><small>Por {autor} · {e(ctx["escola"]["nome"])}</small></div>'
+                f'<time>{e(c["criado_em"])}</time></div><p>{_nl(c["corpo"])}</p></article>')
+
+    if mostrar:
+        corpo = "".join(cartao(c) for c in mostrar)
+    elif aba == "enviados":
+        corpo = ('<div class="vazio-bloco"><div class="vazio-icone">' + ICONES["comunicados"] + '</div>'
+                 '<b>Nenhum comunicado enviado</b><span>Publique um comunicado para a comunidade escolar.</span></div>')
+    else:
+        corpo = ('<div class="vazio-bloco"><div class="vazio-icone">' + ICONES["comunicados"] + '</div>'
+                 '<b>Nenhum comunicado recebido</b><span>Os comunicados da Secretaria e outras escolas aparecerão aqui.</span></div>')
+
+    def aba_link(chave, rotulo, qtd):
+        extra = f' <span class="contador">{qtd}</span>' if qtd is not None else ""
+        cls = "seg-item ativa" if aba == chave else "seg-item"
+        q = urllib.parse.urlencode({"aba": chave, "q": busca})
+        return f'<a class="{cls}" href="{p}/comunicados?{q}">{rotulo}{extra}</a>'
+
+    dialogo = f"""<dialog class="hor-modal" id="novo-comunicado"><div class="hor-head"><b>Novo Comunicado</b>
+      <button type="button" class="hor-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
+      <form method="post" action="{p}/comunicados" class="reg-form"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
+      <div class="form-grid"><div class="form-cheio"><label>Título *</label><input name="titulo" required placeholder="Ex.: Reunião pedagógica"></div>
+      <div class="form-cheio"><label>Mensagem *</label><textarea name="corpo" rows="5" required placeholder="Escreva o comunicado..."></textarea></div></div>
+      <div class="hor-foot"><button type="button" class="btn btn-sec" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn">Publicar</button></div></form></dialog>"""
+
+    conteudo = f"""{_aviso_msg(msg)}
+    <div class="reg-topo"><div><h2>Comunicados</h2><p class="sub">Comunicados oficiais da escola e envio para alunos</p></div>
+      <button type="button" class="btn btn-novo" onclick="document.getElementById('novo-comunicado').showModal()">+ Novo Comunicado</button></div>
+    <div class="com-barra">
+      <nav class="seg">{aba_link("recebidos", "Recebidos", None)}{aba_link("enviados", "Enviados", len(enviados))}</nav>
     </div>
-    <div class="caixa" id="novo-comunicado"><h2>✉ Novo Comunicado</h2><p class="sub">A publicação aparece somente para usuários desta escola.</p>
-    <form method="post" action="{p}/comunicados"><input type="hidden" name="csrf" value="{e(ctx['csrf'])}">
-    <label>Título</label><input name="titulo" required placeholder="Ex.: Reunião pedagógica">
-    <label>Mensagem</label><textarea name="corpo" rows="4" required placeholder="Escreva o comunicado..."></textarea>
-    <p style="margin-top:14px"><button type="submit">Publicar comunicado</button></p></form></div>"""
+    <form method="get" action="{p}/comunicados" class="com-busca">
+      <input type="hidden" name="aba" value="{e(aba)}">
+      <span class="com-lupa">🔎</span>
+      <input name="q" value="{e(busca)}" placeholder="Buscar comunicados..." aria-label="Buscar comunicados">
+    </form>
+    <section class="caixa com-lista">{corpo}</section>
+    {dialogo}"""
     return layout("Comunicados", ctx, conteudo, "comunicados")
+
+
+def pagina_batepapo(ctx):
+    esc = e(ctx["escola"]["nome"])
+    conteudo = f"""
+    <div class="caixa chat-layout">
+      <div class="chat-lista"><div class="chat-cab"><h2>Conversas</h2><button type="button" class="chat-mais" aria-label="Nova conversa">+</button></div>
+        <div class="search-box chat-busca"><span>🔎</span><input placeholder="Buscar conversa..." aria-label="Buscar conversa"></div>
+        <div class="conversa"><span class="conv-icone">{ICONES["escolas"]}</span><div class="conv-texto"><b>{esc}</b><small>Sem mensagens</small></div></div>
+        <div class="conversa"><span class="conv-icone">#</span><div class="conv-texto"><b>Geral</b><small>Sem mensagens</small></div></div></div>
+      <div class="chat-vazio"><div class="chat-vazio-icone">{ICONES["batepapo"]}</div><p>Selecione uma conversa para começar</p></div>
+    </div>"""
+    return layout("Bate-Papo", ctx, conteudo, "batepapo")
 
 
 def calendario_letivo(ano_cfg, eventos=None):
@@ -1467,20 +1499,6 @@ def pagina_calendario(ctx, ano, inicio, fim, eventos, pode_editar=False, msg="")
     <section class="caixa"><h2>Eventos do calendário</h2>
       <div class="reg-scroll"><table class="reg-tab"><tr><th>Tipo</th><th>Título</th><th>Data</th><th>Dia letivo</th><th></th></tr>{linhas}</table></div></section>"""
     return layout("Calendário Escolar", ctx, conteudo, "calendario")
-
-
-def pagina_batepapo(ctx):
-    esc = e(ctx["escola"]["nome"])
-    conteudo = f"""
-    <div class="caixa chat-layout">
-      <div class="chat-lista"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Conversas</h2><span style="font-size:22px;color:#0876ce">+</span></div>
-        <div class="search-box" style="margin:16px 0"><span>🔎</span><input placeholder="Buscar conversa..."></div>
-        <div class="conversa"><span class="conv-icone">🏫</span><div style="flex:1"><b style="font-size:13px">{esc}</b><br><small style="color:#7b8aa0">Sem mensagens</small></div><small style="color:#7b8aa0">demo</small></div>
-        <div class="conversa"><span class="conv-icone">#</span><div style="flex:1"><b style="font-size:13px">Geral</b><br><small style="color:#7b8aa0">Sem mensagens</small></div><small style="color:#7b8aa0">demo</small></div>
-        <p style="font-size:12px;color:#7b8aa0;line-height:1.6;margin-top:18px">As conversas são separadas por escola. O envio em tempo real entra numa próxima etapa.</p></div>
-      <div class="chat-vazio"><div style="font-size:52px;opacity:.35">💬</div><p style="margin-top:12px">Selecione uma conversa para começar</p></div>
-    </div>"""
-    return layout("Bate-Papo", ctx, conteudo, "batepapo")
 
 
 def pagina_tutorial(ctx):
