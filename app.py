@@ -22,6 +22,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config
+import cadastro_paginas
 import db
 import paginas
 import portal
@@ -65,7 +66,8 @@ def pasta_anexos(escola_id):
     return os.path.join(os.path.dirname(db.DB_PATH), "anexos", str(escola_id))
 
 
-CADASTRO_ROTAS = {"turmas/salvar", "turmas/excluir", "alunos/ficha", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
+CADASTRO_ROTAS = {"professores/salvar", "disciplinas/cadastrar", "disciplinas/excluir", "quadro/salvar", "quadro/excluir",
+                  "turmas/salvar", "turmas/excluir", "alunos/ficha", "alunos/salvar", "alunos/excluir", "disciplinas/salvar",
                   "disciplinas/remover", "aulas/salvar", "aulas/excluir",
                   "horarios/salvar", "horarios/excluir"}
 
@@ -78,6 +80,50 @@ def _post_cadastro(h, conn, sessao, eid, prefixo, rota, form):
     def volta(caminho, msg):
         sep = "&" if "?" in caminho else "?"
         return h._redirect(f"{prefixo}{caminho}{sep}msg=" + urllib.parse.quote(msg))
+
+    if rota == "professores/salvar":
+        if not gestor:
+            return h._enviar("Apenas a coordenação cadastra professores.", status=403)
+        uid_f = int(form.get("usuario_id") or 0)
+        uid_p, erro = db.salvar_professor(conn, eid, form)
+        if erro:
+            return volta(f"/professores/{uid_f}" if uid_f else "/professores", erro)
+        db.auditar(conn, eid, uid, "professor salvo", f"professor {uid_p}: {form.get('nome', '')}")
+        return volta(f"/professores/{uid_p}", "Ficha do professor salva.")
+
+    if rota == "disciplinas/cadastrar":
+        if not gestor:
+            return h._enviar("Apenas a coordenação cadastra disciplinas.", status=403)
+        did, erro = db.salvar_disciplina(conn, eid, form)
+        if erro:
+            return volta("/disciplinas", erro)
+        db.auditar(conn, eid, uid, "disciplina salva", f"disciplina {did}: {form.get('nome', '')}")
+        return volta("/disciplinas", "Disciplina salva.")
+
+    if rota == "disciplinas/excluir":
+        if not gestor:
+            return h._enviar("Apenas a coordenação exclui disciplinas.", status=403)
+        ok_d, msg_d = db.excluir_disciplina(conn, eid, int(form.get("disciplina_id") or 0))
+        if ok_d:
+            db.auditar(conn, eid, uid, "disciplina excluída", f"disciplina {form.get('disciplina_id')}")
+        return volta("/disciplinas", msg_d)
+
+    if rota == "quadro/salvar":
+        if not gestor:
+            return h._enviar("Apenas a coordenação monta o quadro de aulas.", status=403)
+        aid_q, erro = db.salvar_aula(conn, eid, form)
+        if erro:
+            return volta("/aulas", erro)
+        db.auditar(conn, eid, uid, "aula do quadro salva", f"aula {aid_q} da turma {form.get('turma_id')}")
+        return volta("/aulas", "Aula salva no quadro.")
+
+    if rota == "quadro/excluir":
+        if not gestor:
+            return h._enviar("Apenas a coordenação exclui aulas do quadro.", status=403)
+        ok_q, msg_q = db.excluir_aula_quadro(conn, eid, int(form.get("aula_id") or 0))
+        if ok_q:
+            db.auditar(conn, eid, uid, "aula do quadro excluída", f"aula {form.get('aula_id')}")
+        return volta("/aulas", msg_q)
 
     if rota == "alunos/ficha":
         if not gestor:
@@ -598,6 +644,34 @@ class Handler(BaseHTTPRequestHandler):
 
             if rota == "importar":
                 return self._enviar(paginas.pagina_importar(ctx))
+
+            if rota in ("professores", "disciplinas", "aulas", "configuracao") or re.fullmatch(r"professores/\d+", rota):
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas coordenação/gestão fazem o cadastro.", status=403)
+                msg_c, erro_c = query.get("msg", ""), query.get("erro", "")
+                if rota == "professores":
+                    busca_p = query.get("busca", "")
+                    return self._enviar(cadastro_paginas.pagina_professores(
+                        ctx, db.listar_professores(conn, eid, busca_p), busca_p, msg_c, erro_c))
+                m_p = re.fullmatch(r"professores/(\d+)", rota)
+                if m_p:
+                    u_p = db.usuario_da_escola(conn, eid, int(m_p.group(1)))
+                    if not u_p or u_p["papel"] != "professor":
+                        return self._enviar("Professor não encontrado nesta escola.", status=404)
+                    return self._enviar(cadastro_paginas.pagina_professor_ficha(ctx, u_p, msg_c, erro_c))
+                if rota == "disciplinas":
+                    busca_d = query.get("busca", "")
+                    return self._enviar(cadastro_paginas.pagina_disciplinas(
+                        ctx, db.listar_disciplinas(conn, eid, busca_d), busca_d, msg_c, erro_c))
+                if rota == "aulas":
+                    tid_f = int(query.get("turma_id") or 0) or None
+                    pid_f = int(query.get("professor_id") or 0) or None
+                    return self._enviar(cadastro_paginas.pagina_aulas(
+                        ctx, db.listar_aulas_quadro(conn, eid, turma_id=tid_f, professor_id=pid_f),
+                        db.listar_turmas_gestao(conn, eid), db.listar_professores(conn, eid, status="Ativo"),
+                        db.disciplinas_validas(conn, eid), {"turma_id": tid_f or "", "professor_id": pid_f or ""},
+                        msg_c, erro_c))
+                return self._enviar(cadastro_paginas.pagina_configuracao(ctx, db.checklist_configuracao(conn, eid)))
 
             if rota == "ano-letivo":
                 if sessao["papel"] not in ("coordenador", "gestor"):

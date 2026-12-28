@@ -29,11 +29,13 @@ NAV_GESTAO = [
     ("boletim", "Boletim", ""),
 ]
 NAV_REDE = [
+    ("professores", "Professores", ""), ("disciplinas", "Disciplinas", ""), ("aulas", "Quadro de aulas", ""),
+    ("configuracao", "Configuração inicial", ""),
     ("escolas", "Escolas conectadas", ""), ("importar", "Importar do EduGestão", "⤒"),
     ("usuarios", "Equipe e acessos", ""), ("dados", "Dados e backup", ""), ("ano-letivo", "Ano Letivo", ""), ("auditoria", "Auditoria", ""),
 ]
 PAPEIS = {"professor": "Professor(a)", "coordenador": "Coordenação", "gestor": "Gestão da rede"}
-ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria", "dados"}
+ITENS_GESTAO = {"usuarios", "ano-letivo", "auditoria", "dados", "professores", "disciplinas", "aulas", "configuracao"}
 NAV = NAV_PRINCIPAL + NAV_GESTAO + NAV_REDE
 ICONES.setdefault("alunos", ICONES["usuarios"])
 ICONES.setdefault("dados", ICONES["diario"])
@@ -950,7 +952,7 @@ def _bloco_resultado_final(ctx, turma, disc, linhas, csrf):
     tabela = (f'<div class="reg-scroll"><table class="reg-tab resumo-tab"><tr><th>Nº</th><th>Aluno</th>{cab_bim}'
               f'<th>MA</th><th>Freq.</th><th>RF</th><th>MF</th><th>Situação</th></tr>{corpo_linhas}</table></div>'
               if linhas else '<p class="vazio-td">Nenhum aluno cadastrado nesta turma.</p>')
-    return f"""<section class="caixa"><div class="reg-topo"><div class="rf-cab"><div class="logo-box">LOGO</div><div>
+    return f"""<section class="caixa"><div class="reg-topo"><div class="rf-cab"><img class="logo-img" src="/assets/logo-escola.png" alt="Logo da escola"><div>
       <h2>{ICONES["avaliacoes"]} Resultado Final — {e(turma["nome"])}</h2>
       <p class="sub">{e(turma["nome"])} • {e(turma["serie"] or "")} • {e(turma["turno"] or "")} • {e(disc)} • {config.ANO_LETIVO}</p></div></div>
       <div class="rf-botoes"><a class="btn btn-sec" href="{p}/notas/imprimir?turma_id={turma["id"]}&disciplina={urllib.parse.quote(disc)}" target="_blank">Imprimir</a></div></div>
@@ -995,7 +997,7 @@ th{{background:#f3f4f6}} td.al{{text-align:left}}
 .acoes{{margin-bottom:12px}} @media print{{.acoes{{display:none}} body{{margin:8mm}}}}
 </style></head><body>
 <div class="acoes"><button onclick="window.print()">Imprimir</button></div>
-<div class="topo"><div class="logo-box">LOGO</div><div class="cab">
+<div class="topo"><img class="logo-img" src="/assets/logo-escola.png" alt="Logo da escola"><div class="cab">
 <small>PREFEITURA MUNICIPAL DE {e(config.MUNICIPIO.split('/')[0].upper())}</small>
 <b>{e(config.NOME_ESCOLA.upper())}</b><small>Secretaria Municipal de Educação</small></div><div style="width:90px"></div></div>
 <h1>Resultado Final — {e(turma['nome'])} — {e(turma['serie'] or '')} — {e(disciplina)}</h1>
