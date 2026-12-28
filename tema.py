@@ -39,15 +39,19 @@ CSS_TEMA = """
   --sh-h:0 2px 4px rgba(15,23,42,.05),0 14px 30px rgba(79,70,229,.12);
   --ease:cubic-bezier(.2,.7,.2,1);
 }
-*{box-sizing:border-box}
+*,*::before,*::after{box-sizing:border-box}
+*{margin:0;padding:0}
 html{-webkit-text-size-adjust:100%}
-body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5;letter-spacing:-.005em}
+body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5;letter-spacing:-.005em;min-height:100vh}
+body.app{display:flex}
+input,select,textarea,button{font-family:inherit}
 h1,h2,h3{letter-spacing:-.01em}
-a{color:var(--brand)}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
 .svg{width:18px;height:18px;flex-shrink:0}
 .ic{display:inline-flex;align-items:center;justify-content:center}
 /* ---------- barra lateral (clara) ---------- */
-aside{width:236px;background:#fff;color:var(--ink-2);padding:18px 12px;border-right:1px solid var(--line);transition:width .3s var(--ease),padding .3s var(--ease)}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;flex-shrink:0;width:236px;background:#fff;color:var(--ink-2);padding:18px 12px;border-right:1px solid var(--line);transition:width .3s var(--ease),padding .3s var(--ease)}
 .logo{display:flex;align-items:center;gap:11px;padding:4px 8px 18px;margin-bottom:6px}
 .logo-icone{width:36px;height:36px;border-radius:10px;background:var(--brand);display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0}
 .logo-icone .svg{width:19px;height:19px}
