@@ -32,7 +32,10 @@ def pasta_de_dados():
 def carregar_env(caminho):
     """Le CHAVE=VALOR por linha. Nao sobrescreve variaveis ja definidas."""
     if not os.path.isfile(caminho):
+        extra = " (existe ProfessorOnline.env.txt: renomeie tirando o .txt)" if os.path.isfile(caminho + ".txt") else ""
+        print(f"Arquivo de configuracao nao encontrado: {caminho}{extra}")
         return
+    print(f"Configuracao lida de: {caminho}")
     with open(caminho, encoding="utf-8") as f:
         for linha in f:
             linha = linha.strip()
