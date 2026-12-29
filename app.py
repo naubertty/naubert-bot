@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config
 import cadastro_paginas
+import leitor_alunos
 import db
 import paginas
 import portal
@@ -1113,6 +1114,55 @@ class Handler(BaseHTTPRequestHandler):
                 escola = conn.execute("SELECT * FROM escolas WHERE id=?", (eid,)).fetchone()
                 ctx = self._ctx(conn, sessao, escola, prefixo)
                 return self._enviar(paginas.pagina_importar(ctx, res))
+
+            if rota in ("alunos/importar", "alunos/importar/confirmar"):
+                if sessao["papel"] not in ("coordenador", "gestor"):
+                    return self._enviar("Apenas a coordenação importa alunos.", status=403)
+                escola = conn.execute("SELECT * FROM escolas WHERE id=?", (eid,)).fetchone()
+                ctx = self._ctx(conn, sessao, escola, prefixo)
+                if rota == "alunos/importar":
+                    turma_i = db.turma(conn, eid, int(form.get("turma_id") or 0))
+                    if not turma_i:
+                        return self._redirect(f"{prefixo}/alunos?erro=" + urllib.parse.quote("Escolha uma turma válida."))
+                    arquivo = self._uploads.get("arquivo")
+                    if not arquivo:
+                        return self._redirect(f"{prefixo}/alunos?erro=" + urllib.parse.quote("Envie o arquivo da lista."))
+                    if len(arquivo[1]) > 5 * 1024 * 1024:
+                        return self._redirect(f"{prefixo}/alunos?erro=" + urllib.parse.quote("Arquivo maior que 5 MB."))
+                    try:
+                        registros, nao_lidas = leitor_alunos.ler_arquivo(arquivo[0], arquivo[1])
+                    except leitor_alunos.ErroArquivo as erro_arq:
+                        return self._redirect(f"{prefixo}/alunos?erro=" + urllib.parse.quote(str(erro_arq)))
+                    existentes = {r["matricula"] for r in conn.execute(
+                        "SELECT matricula FROM alunos WHERE escola_id=?", (eid,))}
+                    dados = json.dumps({"turma_id": turma_i["id"], "registros": registros}, ensure_ascii=False)
+                    return self._enviar(paginas.pagina_previa_importacao(
+                        ctx, turma_i, registros, nao_lidas, existentes, dados))
+                try:
+                    pacote = json.loads(form.get("dados", "") or "{}")
+                except ValueError:
+                    return self._redirect(f"{prefixo}/alunos?erro=" + urllib.parse.quote("Lista inválida. Envie o arquivo de novo."))
+                turma_c = db.turma(conn, eid, int(pacote.get("turma_id") or 0))
+                if not turma_c:
+                    return self._redirect(f"{prefixo}/alunos?erro=" + urllib.parse.quote("Turma não encontrada nesta escola."))
+                gravados, puladas = 0, []
+                for r in (pacote.get("registros") or [])[:leitor_alunos.LIMITE_LINHAS]:
+                    campos = {"nome": str(r.get("nome", "")), "matricula": str(r.get("matricula", "")),
+                              "turma_id": str(turma_c["id"]), "responsavel": str(r.get("responsavel", "")),
+                              "contato": str(r.get("contato", ""))}
+                    if r.get("data_nascimento"):
+                        campos["data_nascimento"] = str(r["data_nascimento"])
+                    aluno_id, erro_a = db.salvar_aluno(conn, eid, campos)
+                    if erro_a:
+                        puladas.append(f"{campos['matricula']}: {erro_a}")
+                    else:
+                        gravados += 1
+                db.auditar(conn, eid, sessao["uid"], "importação de alunos por arquivo",
+                           f"turma {turma_c['nome']}: {gravados} aluno(s), {len(puladas)} não cadastrado(s)")
+                msg_i = f"{gravados} aluno(s) cadastrados na turma {turma_c['nome']}."
+                if puladas:
+                    msg_i += f" Não cadastrados: {len(puladas)} (matrícula já existente ou dado inválido)."
+                return self._redirect(f"{prefixo}/alunos?turma_id={turma_c['id']}&msg=" + urllib.parse.quote(msg_i))
 
             return self._enviar("Rota nao encontrada.", status=404)
         finally:

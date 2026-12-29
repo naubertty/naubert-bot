@@ -1,1 +1,3 @@
-# Sem dependencias externas: o sistema usa apenas a biblioteca padrao do Python 3.11+.
+# O sistema usa a biblioteca padrao do Python 3.11+. Unica dependencia externa:
+# leitura de PDF na importacao de alunos por turma.
+pypdf>=4.0

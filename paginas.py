@@ -1639,7 +1639,17 @@ def pagina_alunos(ctx, alunos, turmas, filtros, pode_cadastrar=False, msg="", er
               if linhas else '<p class="sub">Nenhum aluno encontrado com estes filtros.</p>')
     novo = ""
     if pode_cadastrar:
-        novo = (f'<details class="caixa cadastro"><summary><b>+ Novo aluno</b> '
+        opcoes_turma = [(t["id"], t["nome"]) for t in turmas]
+        novo = (f'<details class="caixa cadastro"><summary><b>Importar alunos de uma turma</b> '
+                f'<small>envie PDF, Word ou CSV; você confere a lista antes de gravar</small></summary>'
+                f'<form method="post" action="{p}/alunos/importar" enctype="multipart/form-data" class="grade-form">'
+                f'<input type="hidden" name="csrf" value="{csrf}">'
+                + _select("turma_id", "Turma", opcoes_turma)
+                + '<label>Arquivo da lista<input type="file" name="arquivo" accept=".pdf,.docx,.csv,.txt" required></label>'
+                + '<button type="submit" class="btn">Ler arquivo</button></form>'
+                + '<p class="sub">Em PDF e Word, cada linha precisa ter o nome e o número de matrícula. '
+                  'Em CSV, use as colunas nome;matrícula;data de nascimento;responsável;telefone.</p></details>'
+                + f'<details class="caixa cadastro"><summary><b>+ Novo aluno</b> '
                 f'<small>cadastro completo; a matrícula é única na escola</small></summary>'
                 f'<form method="post" action="{p}/alunos/ficha" class="grade-form">'
                 f'<input type="hidden" name="csrf" value="{csrf}">'
@@ -1821,3 +1831,34 @@ def pagina_perfil(ctx, msg="", erro=""):
         <p style="margin-top:14px"><button type="submit">Salvar nova senha</button></p>
       </form></div>"""
     return layout("Meu Perfil", ctx, conteudo, "perfil")
+
+
+def pagina_previa_importacao(ctx, turma, registros, nao_lidas, existentes, dados_json):
+    p, csrf = ctx["prefixo"], e(ctx["csrf"])
+    novos = [r for r in registros if r["matricula"] not in existentes]
+    linhas = []
+    for r in registros:
+        ja = r["matricula"] in existentes
+        situacao = "Já cadastrada (não será duplicada)" if ja else "Será cadastrado"
+        cor = "#6b7280" if ja else "#0b5e43"
+        linhas.append(f"<tr><td>{e(r['matricula'])}</td><td><b>{e(r['nome'])}</b></td>"
+                      f"<td>{e(r['data_nascimento'] or '—')}</td><td>{e(r['responsavel'] or '—')}</td>"
+                      f"<td style=\"color:{cor}\">{situacao}</td></tr>")
+    tabela = ('<table><tr><th>Matrícula</th><th>Aluno</th><th>Nascimento</th><th>Responsável</th><th>Situação</th></tr>'
+              + "".join(linhas) + "</table>")
+    aviso_nao_lidas = ""
+    if nao_lidas:
+        itens = "".join(f"<li>{e(x)}</li>" for x in nao_lidas[:50])
+        aviso_nao_lidas = (f'<details class="caixa"><summary><b>{len(nao_lidas)} linha(s) não reconhecida(s)</b> '
+                           f'<small>não serão cadastradas; confira se faltou matrícula ou nome</small></summary>'
+                           f'<ul>{itens}</ul></details>')
+    botao = (f'<button type="submit" class="btn">Cadastrar {len(novos)} aluno(s) na turma {e(turma["nome"])}</button>'
+             if novos else '<p class="sub">Todos os alunos desta lista já estão cadastrados.</p>')
+    conteudo = (f'<section class="caixa"><h2>Conferir lista da turma {e(turma["nome"])}</h2>'
+                f'<p class="sub">{len(registros)} aluno(s) reconhecido(s) · {len(novos)} novo(s) · '
+                f'{len(registros) - len(novos)} já cadastrado(s)</p>{tabela}{aviso_nao_lidas}'
+                f'<form method="post" action="{p}/alunos/importar/confirmar" class="form-inline" style="margin-top:14px">'
+                f'<input type="hidden" name="csrf" value="{csrf}">'
+                f'<input type="hidden" name="dados" value="{e(dados_json)}">{botao}</form>'
+                f'<p style="margin-top:10px"><a href="{p}/alunos">Cancelar e voltar aos alunos</a></p></section>')
+    return layout("Conferir importação", ctx, conteudo, "alunos")
