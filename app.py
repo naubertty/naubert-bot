@@ -1122,7 +1122,8 @@ class Handler(BaseHTTPRequestHandler):
         pass  # silencioso
 
 
-if __name__ == "__main__":
+def iniciar():
+    """Sobe o servidor. Usado pelo app.py direto e pelo lancador do executavel."""
     for aviso in config.validar():
         print("Aviso de configuracao:", aviso)
     db.init_db()
@@ -1134,3 +1135,7 @@ if __name__ == "__main__":
     print(f"Professor Online em http://0.0.0.0:{porta} · {config.NOME_ESCOLA} · ano {config.ANO_LETIVO}"
           f" · {'DEMONSTRACAO' if config.MODO_DEMO else 'producao'}")
     ThreadingHTTPServer(("0.0.0.0", porta), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    iniciar()

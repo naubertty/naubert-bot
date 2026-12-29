@@ -1,0 +1,36 @@
+name: Executavel Windows
+
+on:
+  push:
+    branches: [arena/19fdbd44-naubert-bot]
+    paths:
+      - "*.py"
+      - "assets/**"
+      - "ProfessorOnline.spec"
+      - "requirements.txt"
+      - ".github/workflows/windows-exe.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Testes
+        run: python -m unittest discover -s tests
+
+      - name: Instalar PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Gerar ProfessorOnline.exe
+        run: pyinstaller --noconfirm ProfessorOnline.spec
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProfessorOnline-windows
+          path: dist/ProfessorOnline.exe
